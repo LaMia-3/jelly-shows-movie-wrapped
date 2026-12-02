@@ -1,0 +1,15 @@
+# The build and the smoke test are shell scripts that run inside Linux containers; a CRLF working
+# copy on Windows would not stop them under CI, but it does stop `bash tools/smoke/run.sh` locally.
+* text=auto
+*.sh text eol=lf
+*.cs text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.props text eol=lf
+*.csproj text eol=lf
+LICENSE text eol=lf
