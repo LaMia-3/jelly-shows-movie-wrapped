@@ -245,17 +245,6 @@ To bump the Jellyfin version, change `JellyfinVersion` in `Directory.Build.props
 `meta.json`, and `targetAbi` in `.github/workflows/build.yaml` together, then rebuild and re-check the
 tab. `tools/apiprobe` is there to answer "does this still exist in 12.5" without guessing.
 
-### CI
-
-`.github/workflows/build.yaml` builds the package on every push, attaches it to the release on a tag, and
-publishes the catalog - `manifest.json` plus the zip it points at - to GitHub Pages. Pages has to be enabled
-with its source set to **GitHub Actions** first, in the repository's settings; CI cannot check that for you.
-The version and the changelog the catalog advertises both come from the tag, so cut an annotated one:
-
-```bash
-git tag -a v0.1.0.0 -m "First release" && git push --follow-tags
-```
-
 ## License
 
 GPL-3.0
