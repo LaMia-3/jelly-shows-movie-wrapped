@@ -97,12 +97,6 @@ public sealed class ScriptInjectionStartupFilter : IStartupFilter
         /// <returns>Awaitable task.</returns>
         public async Task InvokeAsync(HttpContext context)
         {
-            // Labels the request for Plugin.GetPages(), which is handed no request of its own: the
-            // dashboard asking what to list and the dashboard fetching one page's HTML are different
-            // questions, and a seasonal settings page has to tell them apart. Not a separate middleware -
-            // this one already sees every request before anything answers it.
-            DashboardCallScope.Mark(context.Request.Path.Value);
-
             if (!ShouldInspect(context.Request) || Plugin.Instance?.Configuration is not { Enabled: true })
             {
                 await _next(context).ConfigureAwait(false);

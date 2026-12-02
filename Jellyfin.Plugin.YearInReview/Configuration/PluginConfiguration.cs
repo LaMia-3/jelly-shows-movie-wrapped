@@ -50,31 +50,16 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     /// <remarks>
     /// Development mode. The plugin can sit on a live server, producing real reports for real accounts,
-    /// without anyone who is not an administrator seeing that it exists. The dashboard page stays
-    /// reachable in this mode even when the release window is shut, since off-season is when the work
-    /// happens.
+    /// without anyone who is not an administrator seeing that it exists. It also keeps the tab visible to
+    /// you whatever the dates below say, since off-season is when the work happens.
     /// </remarks>
     public bool AdminOnly { get; set; }
 
-    /// <summary>
-    /// Gets or sets whether the plugin's page in the dashboard goes away with the release window.
-    /// </summary>
-    /// <remarks>
-    /// On, the entry leaves the dashboard menu and the page's address starts returning 404 as soon as
-    /// the window closes. See <see cref="KeepAdminDashboardLink"/> for staying in yourself.
-    /// </remarks>
-    public bool HideDashboardPageOutsideWindow { get; set; } = true;
-
-    /// <summary>
-    /// Gets or sets whether the settings page keeps working by its direct address while it is hidden.
-    /// </summary>
-    /// <remarks>
-    /// The way back in during the off-season. The menu entry is still gone, but an administrator who
-    /// knows the address - and the address contains the plugin's id, so it is not guessable by accident
-    /// rather than by design - still gets the page and its endpoints. With this off, a sealed dashboard
-    /// is sealed for everybody and the settings file is the only way back.
-    /// </remarks>
-    public bool KeepAdminDashboardLink { get; set; }
+    // There used to be two more settings here, HideDashboardPageOutsideWindow and KeepAdminDashboardLink,
+    // which took this page away from the dashboard while the release window was shut. They are gone: the
+    // dashboard is an administrator-only surface, so all that hiding ever did was lock an administrator
+    // out of the one page where the release dates are set - including on a fresh install, before any of it
+    // is configured. The calendar now gates the user-facing tab and the report inside it, and nothing else.
 
     /// <summary>Gets or sets a year to review regardless of the calendar. 0 means automatic.</summary>
     public int ReportYearOverride { get; set; }

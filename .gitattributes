@@ -16,3 +16,6 @@ LICENSE text eol=lf
 *.py text eol=lf
 .gitignore text eol=lf
 .gitattributes text eol=lf
+*.svg text eol=lf
+*.mjs text eol=lf
+*.png binary

@@ -110,6 +110,12 @@ jobs:
           fi
           echo "value=$text" >> "$GITHUB_OUTPUT"
 
+      # The calendar, the aggregator and the access rules are pure, so they are checked here rather
+      # than in a running server. This is the step that would have caught the settings page hiding
+      # itself on a fresh install.
+      - name: Unit checks
+        run: dotnet run --project tools/ReportHarness -c Release
+
       - name: Build
         run: dotnet publish "$PROJECT" -c Release -p:Version="${{ steps.version.outputs.value }}" -o dist/publish
 

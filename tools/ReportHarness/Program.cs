@@ -246,54 +246,43 @@ internal static class Program
         ReleaseEndDay = 31
     };
 
-    /// <summary>Whether the dashboard would show the page for one combination of settings.</summary>
+    /// <summary>
+    /// The settings page is open all year, and nothing can make it seasonal.
+    /// </summary>
+    /// <remarks>
+    /// 0.1.0.2 shipped two settings, HideDashboardPageOutsideWindow (default: on) and
+    /// KeepAdminDashboardLink (default: off). Outside the release window the plugin answered
+    /// GET /web/ConfigurationPages with an empty list and every administrative endpoint with 403, so on a
+    /// fresh install - always out of season, since installing happens whenever the administrator installs -
+    /// the entry was missing from the menu, the page 404ed, and the only way to enter a Jellystat URL was
+    /// to stop the server and edit plugins/configurations/Jellyfin.Plugin.YearInReview.xml. That was the
+    /// whole configuration screen for a plugin nobody had configured yet.
+    ///
+    /// Jellyfin only asks this question of administrators, so the feature hid a page from the one person
+    /// allowed on it and protected nothing. Asserted by reflection so the knob cannot come back wearing a
+    /// better default.
+    /// </remarks>
     private static void DashboardTests()
     {
-        Section("the settings page while the review is closed");
+        Section("the settings page stays open all year");
 
-        var closed = SeasonConfig();
-        var open = SeasonConfig();
+        var knobs = typeof(PluginConfiguration)
+            .GetProperties()
+            .Where(p => p.Name.Contains("Dashboard", StringComparison.OrdinalIgnoreCase)
+                || p.Name.Contains("Hide", StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.Name)
+            .ToArray();
+        Check("no setting can hide the dashboard page", knobs.Length == 0, string.Join(", ", knobs));
 
-        Check("a plugin nobody configured is never sealed", !DashboardAccess.IsSealed(
-            new PluginConfiguration { ReleaseStartMonth = 12, ReleaseStartDay = 26, ReleaseEndMonth = 1, ReleaseEndDay = 31 },
-            windowIsOpen: false));
-        Check("configured and out of season, it is sealed", DashboardAccess.IsSealed(closed, windowIsOpen: false));
-        Check("in season it is not sealed", !DashboardAccess.IsSealed(open, windowIsOpen: true));
-
-        Check("sealed: absent from the dashboard menu", !DashboardAccess.PageVisible(closed, false, DashboardCall.MenuListing));
-        Check("sealed: its address does not answer either", !DashboardAccess.PageVisible(closed, false, DashboardCall.PageFetch));
-        Check("sealed: the settings endpoints are shut too", !DashboardAccess.EndpointsOpen(closed, false));
-
-        closed.KeepAdminDashboardLink = true;
-        Check("keeping the link still keeps the menu empty", !DashboardAccess.PageVisible(closed, false, DashboardCall.MenuListing));
-        Check("keeping the link lets a bookmark through", DashboardAccess.PageVisible(closed, false, DashboardCall.PageFetch));
-        Check("keeping the link opens the endpoints with the page", DashboardAccess.EndpointsOpen(closed, false));
-
-        closed.KeepAdminDashboardLink = false;
-        closed.HideDashboardPageOutsideWindow = false;
-        Check("hiding is optional: everything stays with it off", DashboardAccess.PageVisible(closed, false, DashboardCall.MenuListing)
-            && DashboardAccess.EndpointsOpen(closed, false));
-
-        closed.HideDashboardPageOutsideWindow = true;
-        closed.AdminOnly = true;
-        Check("development mode keeps the page open off-season", !DashboardAccess.IsSealed(closed, false));
-
-        var sentence = DashboardAccess.SealedMessage(ReleaseCalendar.Evaluate(
-            SeasonConfig(), new DateTimeOffset(2026, 2, 15, 12, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc));
-        Check("the sentence names the file that gets you back in",
-            sentence.Contains("plugins/configurations/Jellyfin.Plugin.YearInReview.xml", StringComparison.Ordinal), sentence);
-        Check("the sentence says when it opens", sentence.Contains("2026-12-26", StringComparison.Ordinal), sentence);
-        Check("the sentence says to stop the server first", sentence.Contains("stop Jellyfin", StringComparison.Ordinal), sentence);
-        Check("the sentence says to change the element that is there",
-            sentence.Contains("editing the element already in that file", StringComparison.Ordinal), sentence);
-
-        Section("telling the dashboard's two requests apart");
-        Check("/web/ConfigurationPage is the page", DashboardCallScope.IsPageFetchPath("/web/ConfigurationPage"));
-        Check("a trailing slash is still the page", DashboardCallScope.IsPageFetchPath("/web/ConfigurationPage/"));
-        Check("/web/ConfigurationPages is the menu", !DashboardCallScope.IsPageFetchPath("/web/ConfigurationPages"));
-        Check("anything else is the menu", !DashboardCallScope.IsPageFetchPath("/Items"));
-        Check("no path at all is the menu", !DashboardCallScope.IsPageFetchPath(null));
-        Check("an unmarked request reads as the menu", DashboardCallScope.Now == DashboardCall.MenuListing);
+        // What the calendar still decides is the tab, and the report inside it - for everybody except an
+        // administrator who asked to keep the preview.
+        var access = new UserAccess(null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<UserAccess>.Instance);
+        var shut = ReleaseCalendar.Evaluate(SeasonConfig(), new DateTimeOffset(2026, 4, 15, 12, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
+        Check("off-season the window is shut", !shut.IsOpen);
+        Check("off-season a plain user has no tab", !access.IsVisible(
+            new RequestUser(Guid.Empty, "viewer", false), SeasonConfig(), shut, out _));
+        Check("off-season an administrator keeps the preview", access.IsVisible(
+            new RequestUser(Guid.Empty, "root", true), SeasonConfig(), shut, out _));
     }
 
     /// <summary>Who the tab appears to, which is a different question from the dashboard.</summary>

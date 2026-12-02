@@ -138,11 +138,13 @@ open 26 December, close 31 January.
   seeing 41 hours of television so far.
 - The scheduled task starts building reports `Pre-build lead days` before the window opens, hourly, and
   stops touching them once the window closes.
-- The settings page in the dashboard follows the same dates. Outside the window its entry is gone from the
-  dashboard menu and its address 404s, which is what keeps a once-a-year plugin from sitting in the menu
-  all year. Nothing is cached, so it comes back on the next dashboard load without restarting anything.
-- `Development mode` keeps the settings page and the tab for administrators whatever the dates say, and
-  keeps them out of everybody's way while you do.
+- **The dashboard settings page is open all year.** It used to close itself with the tab, and that turned
+  into a lockout: set the plugin up in November and by December you could no longer reach the page that
+  sets the dates, because the page that sets the dates was inside the window. A scheduled task cannot
+  answer "is the API key correct yet?" either, so the key has to be enterable before the window opens.
+  The cost is one menu entry for a plugin that is used once a year; the alternative was worse.
+- `Development mode` counts the window as open for everyone, tab and reports, whatever the dates say. It
+  is for trying things out; the reports it shows are live ones, so switch it off before you believe them.
 
 ## Settings worth knowing
 
@@ -157,9 +159,7 @@ open 26 December, close 31 January.
 | Top list length | 10 | How many entries in each top list. |
 | Report year override | 0 | Force a year. For testing, not for leaving set. |
 | Users to exclude | empty | Case-insensitive names. The tab hides *and* the API refuses them, so it is not just visual. |
-| Development mode | off | Only administrators see the tab, and the settings page stays open whatever the dates say. Reports are still built for everyone, so switching it off is instant. The report itself stays locked out of season. |
-| Hide this settings page outside the window | on | The dashboard entry and the page's own address both go away, on the same dates as the tab. The plugin's admin endpoints refuse too, so the menu entry is not the only thing hidden. |
-| Keep this page reachable by its direct address | off | While the page is hidden, a bookmark still opens it and its buttons work. Turn this on before a window closes: with it off the only way back in is editing the settings file below with Jellyfin stopped. |
+| Development mode | off | Treats the window as open for everyone, tab and live reports alike, whatever the dates say. For testing; switch it off before believing the numbers. |
 
 ## The Jellystat API key
 

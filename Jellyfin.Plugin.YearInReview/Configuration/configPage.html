@@ -168,40 +168,17 @@
                             <div class="fieldDescription">
                                 Reports keep being built for every user, but only administrators see that the
                                 tab exists. This is the one to leave on while you are still deciding what the
-                                report should say, on a server other people use. It also keeps this settings
-                                page open, and the tab visible to you, whatever the dates below say. What the
-                                window still controls is the report inside it: out of season the tab shows the
-                                card that says when it opens, not your numbers.
+                                report should say, on a server other people use. It also keeps the tab visible
+                                to you, whatever the dates below say. What the window still controls is the
+                                report inside it: out of season the tab shows the card that says when it
+                                opens, not your numbers.
                             </div>
                         </div>
 
-                        <div class="checkboxContainer checkboxContainer-withDescription">
-                            <label class="emby-checkbox-label">
-                                <input id="jiurHideDashboardOutside" type="checkbox" is="emby-checkbox" />
-                                <span>Hide this settings page outside the window as well</span>
-                            </label>
-                            <div class="fieldDescription">
-                                On the same dates as the tab, this entry leaves the dashboard menu and the
-                                page's address stops answering. It takes effect the next time the dashboard
-                                loads, without a restart.
-                            </div>
-                        </div>
-
-                        <div class="checkboxContainer checkboxContainer-withDescription">
-                            <label class="emby-checkbox-label">
-                                <input id="jiurKeepDashboardLink" type="checkbox" is="emby-checkbox" />
-                                <span>While hidden, keep this page reachable by its direct address</span>
-                            </label>
-                            <div class="fieldDescription">
-                                The menu entry is still gone, but a bookmark opens the page and its buttons
-                                keep working. Turn this on before a window closes: with it off, a sealed
-                                dashboard is sealed for everybody, and getting back in means stopping Jellyfin,
-                                setting <em>KeepAdminDashboardLink</em> to true in
-                                <em>&lt;jellyfin data&gt;/plugins/configurations/Jellyfin.Plugin.YearInReview.xml</em>
-                                and starting it again. Change the element that is already in that file - a
-                                second copy further down loses to the first.
-                            </div>
-                        </div>
+                        <!-- This page itself is never hidden. It used to have two settings that took it away
+                             with the release window, which meant a fresh install could not be configured at
+                             all before the window opened; the dashboard is administrator-only, so hiding it
+                             protected nothing. See Plugin.GetPages(). -->
 
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
@@ -554,8 +531,6 @@
                             field('jiurEndDay').value = cfg.releaseEndDay;
                             field('jiurAdminsOutside').checked = !!cfg.showToAdministratorsOutsideWindow;
                             field('jiurAdminOnly').checked = !!cfg.adminOnly;
-                            field('jiurHideDashboardOutside').checked = cfg.hideDashboardPageOutsideWindow !== false;
-                            field('jiurKeepDashboardLink').checked = !!cfg.keepAdminDashboardLink;
                             field('jiurLiveProgress').checked = !!cfg.showLiveProgressBeforeWindowEnd;
                             field('jiurBrowseYears').checked = !!cfg.allowBrowsingPreviousYears;
                             field('jiurYearOverride').value = cfg.reportYearOverride || 0;
@@ -597,8 +572,6 @@
                             next.releaseEndDay = wholeNumber('jiurEndDay', 31);
                             next.showToAdministratorsOutsideWindow = field('jiurAdminsOutside').checked;
                             next.adminOnly = field('jiurAdminOnly').checked;
-                            next.hideDashboardPageOutsideWindow = field('jiurHideDashboardOutside').checked;
-                            next.keepAdminDashboardLink = field('jiurKeepDashboardLink').checked;
                             next.showLiveProgressBeforeWindowEnd = field('jiurLiveProgress').checked;
                             next.allowBrowsingPreviousYears = field('jiurBrowseYears').checked;
                             next.reportYearOverride = wholeNumber('jiurYearOverride', 0);

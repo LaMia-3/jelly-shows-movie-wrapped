@@ -6,6 +6,7 @@
     "description": "Adds a tab to the home page with each user's year: hours watched, most-watched movies and shows, genres, which days and hours they watch, longest binge. Play history is read from a self-hosted Jellystat instance; titles, genres and posters come from this Jellyfin library. The tab is released on a schedule rather than always visible, so a year can be revealed once and then retired. Requires Jellyfin 12.4 or newer and Jellystat 2 pointing at this server.",
     "overview": "A Spotify-Wrapped-style year in review for each user, from your own Jellystat.",
     "owner": "Year in Review contributors",
+    "imageUrl": "https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/docs/img/catalog.png",
     "versions": [
       {
         "version": "0.1.0.0",

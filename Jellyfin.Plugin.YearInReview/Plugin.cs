@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Jellyfin.Plugin.YearInReview.Configuration;
-using Jellyfin.Plugin.YearInReview.Services;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
@@ -56,22 +55,22 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     /// <inheritdoc />
     /// <remarks>
+    /// The settings page is deliberately not seasonal: it is listed, and answers, all year. It is the only
+    /// place the release dates live, so a page that hides itself outside the window hides itself from the
+    /// one person who can change them - which is how this shipped until 0.1.0.2, and an administrator who
+    /// had just installed the plugin found no way to configure it without stopping the server and editing
+    /// XML. Nothing but the menu entry was ever protected by hiding it: <c>/web/ConfigurationPages</c> is
+    /// an administrator-only endpoint, so sealing hid the page from administrators and nobody else.
+    ///
+    /// What the calendar still gates is the user-facing tab, in <c>UserAccess</c>: out of season
+    /// the tab is absent and the report inside it stays locked. An administrator can open this page in
+    /// February, set next December's dates, and preview the tab by turning on development mode.
+    ///
     /// Jellyfin calls this on every request to <c>/web/ConfigurationPages</c> and <c>/web/ConfigurationPage</c>
-    /// rather than once at startup, which is what makes a seasonal settings page possible at all: while the
-    /// release window is shut this returns nothing, so the entry is not merely greyed out - it is absent
-    /// from the menu and its address 404s. See <see cref="DashboardAccess"/> for what keeps that from
-    /// shutting an administrator out of their own server, and note that an unanswerable question here
-    /// fails towards showing the page: a dashboard that lists one plugin page it should not have is a
-    /// smaller problem than a dashboard whose whole plugin list throws over one bad time zone.
+    /// rather than once at startup, so nothing here would need a restart if it ever became seasonal again.
     /// </remarks>
     public IEnumerable<PluginPageInfo> GetPages()
-    {
-        if (DashboardIsHidden())
-        {
-            return Array.Empty<PluginPageInfo>();
-        }
-
-        return
+        =>
         [
             new PluginPageInfo
             {
@@ -85,21 +84,4 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                     GetType().Namespace)
             }
         ];
-    }
-
-    private bool DashboardIsHidden()
-    {
-        try
-        {
-            var config = Configuration;
-            var window = ReleaseCalendar.Evaluate(config, DateTimeOffset.Now, ReleaseCalendar.ResolveTimeZone(config));
-            return !DashboardAccess.PageVisible(config, window.IsOpen, DashboardCallScope.Now);
-        }
-        catch (Exception)
-        {
-            // A plugin that cannot place itself in the calendar still shows its page, so the dates can be
-            // fixed there.
-            return false;
-        }
-    }
 }

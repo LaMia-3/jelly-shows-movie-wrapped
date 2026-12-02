@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" role="img" aria-label="Year in Review">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12172b"/>
+      <stop offset="0.55" stop-color="#1b1030"/>
+      <stop offset="1" stop-color="#2a0f28"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cfd3e8"/>
+    </linearGradient>
+    <linearGradient id="hot" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#f0426b"/>
+      <stop offset="0.5" stop-color="#f47a3d"/>
+      <stop offset="1" stop-color="#ffd15c"/>
+    </linearGradient>
+    <linearGradient id="cool" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#4b6bf5"/>
+      <stop offset="1" stop-color="#5ad6e8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.78" cy="0.12" r="0.75">
+      <stop offset="0" stop-color="#f0426b" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#f0426b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="0.1" cy="0.95" r="0.7">
+      <stop offset="0" stop-color="#4b6bf5" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#4b6bf5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1000" height="560" fill="url(#bg)"/>
+  <rect width="1000" height="560" fill="url(#glow)"/>
+  <rect width="1000" height="560" fill="url(#glow2)"/>
+
+  <!-- film strip down the left edge: the plugin is about what you watched -->
+  <rect x="46" y="0" width="96" height="560" fill="#000000" opacity="0.30"/>
+  <g fill="#ffffff" opacity="0.13">
+    <rect x="66" y="26" width="56" height="34" rx="7"/>
+    <rect x="66" y="96" width="56" height="34" rx="7"/>
+    <rect x="66" y="166" width="56" height="34" rx="7"/>
+    <rect x="66" y="236" width="56" height="34" rx="7"/>
+    <rect x="66" y="306" width="56" height="34" rx="7"/>
+    <rect x="66" y="376" width="56" height="34" rx="7"/>
+    <rect x="66" y="446" width="56" height="34" rx="7"/>
+  </g>
+
+  <!-- the year, counted in viewing time: one bar per weekday of a good week -->
+  <g>
+    <rect x="672" y="352" width="34" height="72"  rx="8" fill="url(#cool)"/>
+    <rect x="716" y="322" width="34" height="102" rx="8" fill="url(#cool)"/>
+    <rect x="760" y="372" width="34" height="52"  rx="8" fill="url(#cool)"/>
+    <rect x="804" y="286" width="34" height="138" rx="8" fill="url(#hot)"/>
+    <rect x="848" y="240" width="34" height="184" rx="8" fill="url(#hot)"/>
+    <rect x="892" y="196" width="34" height="228" rx="8" fill="url(#hot)"/>
+    <rect x="936" y="300" width="34" height="124" rx="8" fill="url(#cool)"/>
+  </g>
+
+  <text x="196" y="212" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="34"
+        letter-spacing="10" fill="#f47a3d">YOUR YEAR, IN MINUTES</text>
+
+  <text x="190" y="330" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-weight="bold"
+        font-size="126" letter-spacing="2" fill="url(#ink)">YEAR IN</text>
+  <text x="190" y="446" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-weight="bold"
+        font-size="126" letter-spacing="2" fill="url(#hot)">REVIEW</text>
+
+  <text x="196" y="504" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="30"
+        fill="#a7adcb">Hours, titles, genres and binges - from your own Jellystat.</text>
+</svg>
