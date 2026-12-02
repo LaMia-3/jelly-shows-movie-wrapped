@@ -261,6 +261,19 @@ PROBE=$(curl -s -H "$HDR" -X POST "$J/YearInReview/Admin/TestConnection")
 echo "$PROBE"
 expect_contains 'the stub was reached' "$PROBE" '"ok":true'
 
+step 'the api key travels to Jellystat, and nowhere else'
+# The stub answers 401 for anything but stub-key, so this proves the header is really sent rather than
+# the plugin talking to itself.
+WRONG=$(printf '%s' "$PATCHED" | sed 's#"jellystatApiKey":"[^"]*"#"jellystatApiKey":"wrong-key"#')
+curl -s -o /dev/null -X POST -H "$HDR" -H 'Content-Type: application/json' -d "$WRONG" "$J/YearInReview/Admin/Configuration"
+BADPROBE=$(curl -s -H "$HDR" -X POST "$J/YearInReview/Admin/TestConnection")
+echo "$BADPROBE"
+expect_contains 'a wrong key is refused' "$BADPROBE" '"ok":false'
+expect_contains 'and the plugin names the reason' "$BADPROBE" 'API key rejected'
+expect 'the stub saw the bad key' "$(docker logs jwr-stub 2>&1 | grep -c 'rejected: wrong api token')" '1'
+curl -s -o /dev/null -X POST -H "$HDR" -H 'Content-Type: application/json' -d "$PATCHED" "$J/YearInReview/Admin/Configuration"
+expect_contains 'the good key works again' "$(curl -s -H "$HDR" -X POST "$J/YearInReview/Admin/TestConnection")" '"ok":true'
+
 step 'build the report'
 REPORT=$(curl -s -H "$HDR" "$J/YearInReview/Report?year=2025")
 echo "$REPORT" | head -c 900
@@ -306,6 +319,13 @@ else
     echo '  FAIL  could not create a viewer to test with'
     fails=$((fails + 1))
 fi
+
+step 'the key stays on the server'
+REPORT_FILE=$(find "$WORK/config" -path '*reports*' -name '*.json' | head -1)
+expect 'not in the report the browser reads' "$(grep -c 'stub-key' "$REPORT_FILE")" '0'
+expect 'not in the script the browser runs' "$(curl -s -H "$HDR" "$J/YearInReview/Client/Script" | grep -c 'stub-key')" '0'
+expect 'not in a plain user status' "$(curl -s -H "$VH" "$J/YearInReview/Status" | grep -c 'stub-key')" '0'
+expect 'not readable by a plain user' "$(curl -s -H "$VH" "$J/YearInReview/Admin/Configuration" | grep -c 'stub-key')" '0'
 
 step 'the injection middleware leaves the rest of the server alone'
 expect_contains 'system info is still json' "$(curl -s -H "$HDR" -H 'Accept: text/html' "$J/System/Info")" '"ServerName"'

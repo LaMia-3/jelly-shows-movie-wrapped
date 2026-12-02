@@ -110,6 +110,25 @@ Related settings:
 - **Include administrators in the pre-build and the ranking** — off leaves you out of the totals everybody
   is ranked against, while your own report still builds on demand.
 
+## The Jellystat API key
+
+The plugin talks to Jellystat with Jellystat's own API key, sent as the `x-api-token` header on every
+request. Jellystat has one key for the whole server rather than a key per user, and it is entered by a
+Jellyfin administrator: **Dashboard -> Plugins -> Year in Review -> Jellystat API key**. The field is
+masked, with a show toggle, and clearing it and saving disconnects the plugin.
+
+- Where to find it: in Jellystat, Settings, the API key.
+- Nothing works without it. With no key the tab stays hidden, `Status` reports `reason` as Jellystat not
+  being configured, and the client refuses to make the call rather than sending an unauthenticated one.
+- It is used server-side only. The browser never receives it and no browser request carries it; the tab
+  authenticates to *Jellyfin* with the signed-in user's own access token, and the plugin adds the Jellystat
+  key when it fetches that user's rows.
+- It is stored like every other Jellyfin plugin setting, as plaintext XML in the data directory. Anyone
+  with write access to that directory can read it, so treat the data directory as you would any file
+  holding credentials.
+- To rotate: paste the new key, press **Test connection**, save. A wrong key answers `API key rejected
+  (401) by <url>` instead of failing silently.
+
 ## Where things live
 
 - Settings: Jellyfin's usual plugin configuration XML.
