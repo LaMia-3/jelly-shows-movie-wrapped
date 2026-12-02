@@ -66,7 +66,7 @@ zip, and the zip's checksum. You add that file's address to Jellyfin once and in
 this repository the address is whatever the CI job publishes to GitHub Pages:
 
 ```text
-https://la-mia-3.github.io/jelly-shows-movie-wrapped/manifest.json
+https://lamia-3.github.io/jelly-shows-movie-wrapped/manifest.json
 ```
 
 CI builds it and deploys it to GitHub Pages when a `v*` tag is pushed, so until the first tag exists this
