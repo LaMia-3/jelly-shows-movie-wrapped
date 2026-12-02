@@ -337,6 +337,93 @@ expect 'clear accepted' "$(code -X POST -H "$HDR" "$J/YearInReview/Admin/ClearCa
 curl -s -o /dev/null -H "$HDR" "$J/YearInReview/Report?year=2025"
 expect 'history was pulled again' "$([ "$(docker logs jwr-stub 2>&1 | grep -c 'history page=')" -gt "$before" ] && echo yes || echo no)" 'yes'
 
+step 'the settings page follows the release window, without a restart'
+# Two windows are derived from today so this passes whenever it runs: one that certainly contains
+# today, one that certainly excludes it. The dates are compared as MMDD numbers; the 10# base keeps
+# "08" and "09" out of octal.
+TODAY=$((10#$(date -u +%m%d)))
+if [ "$TODAY" -ge 1226 ] || [ "$TODAY" -le 131 ]; then
+    SM=3; SD=1; EM=3; ED=31      # running inside Dec 26 - Jan 31, so shut it with a March window
+else
+    SM=12; SD=26; EM=1; ED=31
+fi
+SHUT=$(printf '%s' "$PATCHED" | sed \
+    -e "s#\"releaseStartMonth\":[0-9]*#\"releaseStartMonth\":$SM#" \
+    -e "s#\"releaseStartDay\":[0-9]*#\"releaseStartDay\":$SD#" \
+    -e "s#\"releaseEndMonth\":[0-9]*#\"releaseEndMonth\":$EM#" \
+    -e "s#\"releaseEndDay\":[0-9]*#\"releaseEndDay\":$ED#" \
+    -e 's#"showToAdministratorsOutsideWindow":[a-z]*#"showToAdministratorsOutsideWindow":false#' \
+    -e 's#"hideDashboardPageOutsideWindow":[a-z]*#"hideDashboardPageOutsideWindow":true#' \
+    -e 's#"keepAdminDashboardLink":[a-z]*#"keepAdminDashboardLink":false#' \
+    -e 's#"adminOnly":[a-z]*#"adminOnly":false#')
+put() { curl -s -o /dev/null -X POST -H "$HDR" -H 'Content-Type: application/json' -d "$1" "$J/YearInReview/Admin/Configuration"; }
+menu() { curl -s -H "$HDR" "$J/web/ConfigurationPages" | grep -c 'Year in Review'; }
+page() { code -H "$HDR" "$J/web/ConfigurationPage?name=Year%20in%20Review"; }
+
+# Development mode first: the window is shut, but the admin is working on it.
+put "$(printf '%s' "$SHUT" | sed 's#"adminOnly":false#"adminOnly":true#')"
+expect_contains 'development mode was stored' "$(curl -s -H "$HDR" "$J/YearInReview/Admin/Configuration")" '"adminOnly":true'
+expect 'development mode keeps the page in the menu' "$(menu)" '1'
+expect 'and the page still opens' "$(page)" '200'
+expect_contains 'administrators still get the tab' "$(curl -s -H "$HDR" "$J/YearInReview/Status")" '"visible":true'
+if [ -n "$VTOKEN" ]; then
+    expect 'development mode hides the tab from a plain user' \
+        "$(curl -s -H "$VH" "$J/YearInReview/Status" | grep -c '"visible":true')" '0'
+    expect_contains 'and tells them why' "$(curl -s -H "$VH" "$J/YearInReview/Status")" 'administrators only'
+fi
+
+# Sealed: dev mode off, no back door. Nothing here restarts the server - Jellyfin asks the plugin what
+# pages it has every time the dashboard loads, which is the whole reason this is possible at all.
+put "$SHUT"
+expect 'sealed: absent from the dashboard menu' "$(menu)" '0'
+expect 'sealed: the page address stops answering' "$(page)" '404'
+expect 'sealed: the settings endpoint refuses' "$(code -H "$HDR" "$J/YearInReview/Admin/Configuration")" '403'
+expect_contains 'and says how to get back in' "$(curl -s -H "$HDR" "$J/YearInReview/Admin/Configuration")" \
+    'plugins/configurations/Jellyfin.Plugin.YearInReview.xml'
+expect 'sealed: a rebuild refuses too' "$(code -X POST -H "$HDR" "$J/YearInReview/Admin/Rebuild")" '403'
+expect_contains 'sealed: administrators lose the tab as well' "$(curl -s -H "$HDR" "$J/YearInReview/Status")" '"visible":false'
+
+# Sealed means sealed: the api cannot undo it, which is why the refusal names a file instead of a
+# button. Asserting that keeps the message honest - it is the only instruction anyone gets.
+expect 'sealed: it cannot be reopened over the api' \
+    "$(code -X POST -H "$HDR" -H 'Content-Type: application/json' -d "$PATCHED" "$J/YearInReview/Admin/Configuration")" '403'
+
+step 'the way back in is the settings file'
+# The refusal names one file, so the harness performs that recovery instead of trusting the wording -
+# and performs it the way the sentence says: stopped, editing the element that is already in the file.
+# Appending a second element while the server runs is the mistake to avoid: Jellyfin writes the whole
+# settings object back in its own order, and the reader keeps the first copy of a repeated element, so
+# the appended one loses. That was learned from this test failing.
+# Edited from the host: the settings directory is bind mounted, which is also the point - this is the
+# file an administrator would open, at the path the refusal message gives.
+SETTINGS="$WORK/config/plugins/configurations/Jellyfin.Plugin.YearInReview.xml"
+wait_up() {
+    for _ in $(seq 1 60); do
+        [ "$(code -H "$HDR" "$J/System/Info")" = '200' ] && return 0
+        sleep 2
+    done
+    return 1
+}
+docker stop jwr-smoke >/dev/null
+if grep -q KeepAdminDashboardLink "$SETTINGS"; then
+    sed -i 's#<KeepAdminDashboardLink>[a-z]*</KeepAdminDashboardLink>#<KeepAdminDashboardLink>true</KeepAdminDashboardLink>#' "$SETTINGS"
+else
+    sed -i 's#</PluginConfiguration>#  <KeepAdminDashboardLink>true</KeepAdminDashboardLink></PluginConfiguration>#' "$SETTINGS"
+fi
+expect 'the file says the page may be opened' \
+    "$([ "$(grep -c '<KeepAdminDashboardLink>true<' "$SETTINGS")" -ge 1 ] && echo yes || echo no)" 'yes'
+docker start jwr-smoke >/dev/null
+wait_up
+expect 'the page answers again' "$(page)" '200'
+expect 'and the endpoints with it' "$(code -H "$HDR" "$J/YearInReview/Admin/Configuration")" '200'
+expect 'still absent from the menu while the window is shut' "$(menu)" '0'
+
+step 'and everything comes back when the window opens'
+put "$PATCHED"
+expect 'the menu lists it again' "$(menu)" '1'
+expect 'the page opens' "$(page)" '200'
+expect_contains 'the tab is back for everyone' "$(curl -s -H "$HDR" "$J/YearInReview/Status")" '"visible":true'
+
 step 'server side complaints about this plugin'
 WARNINGS=$(docker logs jwr-smoke 2>&1 | grep -E '\[(WRN|ERR)\]' | grep -i 'yearinreview' | tail -10)
 if [ -n "$WARNINGS" ]; then
@@ -349,7 +436,8 @@ fi
 
 printf '\n'
 if [ "${1:-}" = '--keep' ]; then
-    echo "left running: http://127.0.0.1:  sign in as root /   -  docker rm -f jwr-smoke jwr-stub"
+    echo "left running: http://127.0.0.1:$PORT$BASE_URL - sign in as root / $PASS"
+    echo "teardown:     docker rm -f jwr-smoke jwr-stub"
 else
     docker rm -f jwr-smoke jwr-stub >/dev/null
     rm -rf "$WORK"

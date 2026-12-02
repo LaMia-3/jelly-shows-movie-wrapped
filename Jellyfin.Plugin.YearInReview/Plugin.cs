@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Jellyfin.Plugin.YearInReview.Configuration;
+using Jellyfin.Plugin.YearInReview.Services;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
@@ -54,8 +55,22 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         "Per-user year in review (minutes watched, top movies and shows, genres) computed from a self-hosted Jellystat instance.";
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Jellyfin calls this on every request to <c>/web/ConfigurationPages</c> and <c>/web/ConfigurationPage</c>
+    /// rather than once at startup, which is what makes a seasonal settings page possible at all: while the
+    /// release window is shut this returns nothing, so the entry is not merely greyed out - it is absent
+    /// from the menu and its address 404s. See <see cref="DashboardAccess"/> for what keeps that from
+    /// shutting an administrator out of their own server, and note that an unanswerable question here
+    /// fails towards showing the page: a dashboard that lists one plugin page it should not have is a
+    /// smaller problem than a dashboard whose whole plugin list throws over one bad time zone.
+    /// </remarks>
     public IEnumerable<PluginPageInfo> GetPages()
     {
+        if (DashboardIsHidden())
+        {
+            return Array.Empty<PluginPageInfo>();
+        }
+
         return
         [
             new PluginPageInfo
@@ -70,5 +85,21 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
                     GetType().Namespace)
             }
         ];
+    }
+
+    private bool DashboardIsHidden()
+    {
+        try
+        {
+            var config = Configuration;
+            var window = ReleaseCalendar.Evaluate(config, DateTimeOffset.Now, ReleaseCalendar.ResolveTimeZone(config));
+            return !DashboardAccess.PageVisible(config, window.IsOpen, DashboardCallScope.Now);
+        }
+        catch (Exception)
+        {
+            // A plugin that cannot place itself in the calendar still shows its page, so the dates can be
+            // fixed there.
+            return false;
+        }
     }
 }

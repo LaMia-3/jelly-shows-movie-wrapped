@@ -142,6 +142,11 @@ open 26 December, close 31 January.
   seeing 41 hours of television so far.
 - The scheduled task starts building reports `Pre-build lead days` before the window opens, hourly, and
   stops touching them once the window closes.
+- The settings page in the dashboard follows the same dates. Outside the window its entry is gone from the
+  dashboard menu and its address 404s, which is what keeps a once-a-year plugin from sitting in the menu
+  all year. Nothing is cached, so it comes back on the next dashboard load without restarting anything.
+- `Development mode` keeps the settings page and the tab for administrators whatever the dates say, and
+  keeps them out of everybody's way while you do.
 
 ## Settings worth knowing
 
@@ -156,6 +161,9 @@ open 26 December, close 31 January.
 | Top list length | 10 | How many entries in each top list. |
 | Report year override | 0 | Force a year. For testing, not for leaving set. |
 | Users to exclude | empty | Case-insensitive names. The tab hides *and* the API refuses them, so it is not just visual. |
+| Development mode | off | Only administrators see the tab, and the settings page stays open whatever the dates say. Reports are still built for everyone, so switching it off is instant. The report itself stays locked out of season. |
+| Hide this settings page outside the window | on | The dashboard entry and the page's own address both go away, on the same dates as the tab. The plugin's admin endpoints refuse too, so the menu entry is not the only thing hidden. |
+| Keep this page reachable by its direct address | off | While the page is hidden, a bookmark still opens it and its buttons work. Turn this on before a window closes: with it off the only way back in is editing the settings file below with Jellyfin stopped. |
 
 ## The Jellystat API key
 
@@ -182,7 +190,10 @@ from a form field - but a leaked key is a whole-server problem, not a single-acc
 
 ## Where things live
 
-- Settings: Jellyfin's usual plugin configuration XML.
+- Settings: `<jellyfin data>/plugins/configurations/Jellyfin.Plugin.YearInReview.xml` - named after the
+  plugin's assembly rather than its display name, and not in the plugin's own folder. Stop Jellyfin before
+  editing it: the running server writes the whole file back whenever anything is saved, and where an element
+  appears twice the first one wins.
 - Built reports: `<jellyfin data>/plugins/Jellyfin.Plugin.YearInReview/reports/<year>/<user-id>.json`.
   One file per user per year, written atomically. Delete the folder to start over, or use the button.
 - Scheduled task: **"Build Year in Review reports"**, hourly. It does nothing outside the lead-up to the

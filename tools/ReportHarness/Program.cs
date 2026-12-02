@@ -33,6 +33,8 @@ internal static class Program
         CalendarTests();
         AggregatorTests();
         FilterTests();
+        DashboardTests();
+        VisibilityTests();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -232,6 +234,111 @@ internal static class Program
     }
 
     /* ------------------------------------------------------------------ fixtures ---- */
+
+    /// <summary>A plugin that is configured and about to go out of season.</summary>
+    private static PluginConfiguration SeasonConfig() => new()
+    {
+        JellystatUrl = "http://jellystat:3001",
+        JellystatApiKey = "stub-key",
+        ReleaseStartMonth = 12,
+        ReleaseStartDay = 26,
+        ReleaseEndMonth = 1,
+        ReleaseEndDay = 31
+    };
+
+    /// <summary>Whether the dashboard would show the page for one combination of settings.</summary>
+    private static void DashboardTests()
+    {
+        Section("the settings page while the review is closed");
+
+        var closed = SeasonConfig();
+        var open = SeasonConfig();
+
+        Check("a plugin nobody configured is never sealed", !DashboardAccess.IsSealed(
+            new PluginConfiguration { ReleaseStartMonth = 12, ReleaseStartDay = 26, ReleaseEndMonth = 1, ReleaseEndDay = 31 },
+            windowIsOpen: false));
+        Check("configured and out of season, it is sealed", DashboardAccess.IsSealed(closed, windowIsOpen: false));
+        Check("in season it is not sealed", !DashboardAccess.IsSealed(open, windowIsOpen: true));
+
+        Check("sealed: absent from the dashboard menu", !DashboardAccess.PageVisible(closed, false, DashboardCall.MenuListing));
+        Check("sealed: its address does not answer either", !DashboardAccess.PageVisible(closed, false, DashboardCall.PageFetch));
+        Check("sealed: the settings endpoints are shut too", !DashboardAccess.EndpointsOpen(closed, false));
+
+        closed.KeepAdminDashboardLink = true;
+        Check("keeping the link still keeps the menu empty", !DashboardAccess.PageVisible(closed, false, DashboardCall.MenuListing));
+        Check("keeping the link lets a bookmark through", DashboardAccess.PageVisible(closed, false, DashboardCall.PageFetch));
+        Check("keeping the link opens the endpoints with the page", DashboardAccess.EndpointsOpen(closed, false));
+
+        closed.KeepAdminDashboardLink = false;
+        closed.HideDashboardPageOutsideWindow = false;
+        Check("hiding is optional: everything stays with it off", DashboardAccess.PageVisible(closed, false, DashboardCall.MenuListing)
+            && DashboardAccess.EndpointsOpen(closed, false));
+
+        closed.HideDashboardPageOutsideWindow = true;
+        closed.AdminOnly = true;
+        Check("development mode keeps the page open off-season", !DashboardAccess.IsSealed(closed, false));
+
+        var sentence = DashboardAccess.SealedMessage(ReleaseCalendar.Evaluate(
+            SeasonConfig(), new DateTimeOffset(2026, 2, 15, 12, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc));
+        Check("the sentence names the file that gets you back in",
+            sentence.Contains("plugins/configurations/Jellyfin.Plugin.YearInReview.xml", StringComparison.Ordinal), sentence);
+        Check("the sentence says when it opens", sentence.Contains("2026-12-26", StringComparison.Ordinal), sentence);
+        Check("the sentence says to stop the server first", sentence.Contains("stop Jellyfin", StringComparison.Ordinal), sentence);
+        Check("the sentence says to change the element that is there",
+            sentence.Contains("editing the element already in that file", StringComparison.Ordinal), sentence);
+
+        Section("telling the dashboard's two requests apart");
+        Check("/web/ConfigurationPage is the page", DashboardCallScope.IsPageFetchPath("/web/ConfigurationPage"));
+        Check("a trailing slash is still the page", DashboardCallScope.IsPageFetchPath("/web/ConfigurationPage/"));
+        Check("/web/ConfigurationPages is the menu", !DashboardCallScope.IsPageFetchPath("/web/ConfigurationPages"));
+        Check("anything else is the menu", !DashboardCallScope.IsPageFetchPath("/Items"));
+        Check("no path at all is the menu", !DashboardCallScope.IsPageFetchPath(null));
+        Check("an unmarked request reads as the menu", DashboardCallScope.Now == DashboardCall.MenuListing);
+    }
+
+    /// <summary>Who the tab appears to, which is a different question from the dashboard.</summary>
+    private static void VisibilityTests()
+    {
+        Section("development mode on the tab");
+
+        // IsVisible consults neither collaborator; it is pure over (user, config, window).
+        var access = new UserAccess(null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<UserAccess>.Instance);
+        var admin = new RequestUser(Guid.Empty, "root", true);
+        var plain = new RequestUser(Guid.Empty, "viewer", false);
+        var tz = TimeZoneInfo.Utc;
+        var now = new DateTimeOffset(2026, 1, 5, 12, 0, 0, TimeSpan.Zero);
+
+        var inSeason = ReleaseCalendar.Evaluate(SeasonConfig(), now, tz);
+        var dev = SeasonConfig();
+        dev.AdminOnly = true;
+
+        Check("in season everyone is asked to look", access.IsVisible(plain, SeasonConfig(), inSeason, out _)
+            && access.IsVisible(admin, SeasonConfig(), inSeason, out _));
+
+        Check("development mode refuses a plain user", !access.IsVisible(plain, dev, inSeason, out var why));
+        Check("and says why, in words a user can act on", (why ?? string.Empty).Contains("administrators only", StringComparison.Ordinal), why);
+        Check("development mode still shows the tab to an administrator", access.IsVisible(admin, dev, inSeason, out _));
+
+        var offSeason = ReleaseCalendar.Evaluate(SeasonConfig(), new DateTimeOffset(2026, 2, 15, 12, 0, 0, TimeSpan.Zero), tz);
+        var nobodySeesIt = SeasonConfig();
+        nobodySeesIt.ShowToAdministratorsOutsideWindow = false;
+        Check("out of season, with no preview, nobody sees it", !access.IsVisible(plain, nobodySeesIt, offSeason, out _)
+            && !access.IsVisible(admin, nobodySeesIt, offSeason, out _));
+
+        var preview = SeasonConfig();
+        preview.ShowToAdministratorsOutsideWindow = true;
+        Check("an administrator can still preview out of season", access.IsVisible(admin, preview, offSeason, out _)
+            && !access.IsVisible(plain, preview, offSeason, out _));
+
+        // Development mode implies that preview. Otherwise turning it on in February hides the tab from
+        // the one person it exists for, which is the mistake this whole setting is meant to avoid.
+        var devOutSeason = SeasonConfig();
+        devOutSeason.AdminOnly = true;
+        devOutSeason.ShowToAdministratorsOutsideWindow = false;
+        Check("development mode keeps the tab for the administrator off-season too",
+            access.IsVisible(admin, devOutSeason, offSeason, out _));
+        Check("but never for anybody else", !access.IsVisible(plain, devOutSeason, offSeason, out _));
+    }
 
     private static PluginConfiguration WindowConfig() => new()
     {

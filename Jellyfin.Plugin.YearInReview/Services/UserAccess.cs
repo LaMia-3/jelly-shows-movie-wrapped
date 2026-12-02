@@ -83,13 +83,27 @@ public sealed class UserAccess : IUserAccess
             return false;
         }
 
+        if (config.AdminOnly && !user.IsAdministrator)
+        {
+            // Development mode: the plugin is live and building real reports, but nobody who is not an
+            // administrator learns that it exists. Reports are still built for everyone, so turning this
+            // off is instant rather than a wait for the scheduled task.
+            reason = "Year in Review is being prepared: it is set to administrators only.";
+            return false;
+        }
+
         if (config.IsUserExcluded(user.UserName))
         {
             reason = "The user is on the exclusion list.";
             return false;
         }
 
-        if (!window.IsOpen && !(config.ShowToAdministratorsOutsideWindow && user.IsAdministrator))
+        // Development mode implies the administrator's out-of-season preview: whoever decides that only
+        // they should see the tab has already decided they want to see it, whatever the calendar says.
+        // Without this, turning on development mode in February would hide it from the one person it is
+        // meant for. What stays locked is the report inside, not the tab.
+        var preview = user.IsAdministrator && (config.ShowToAdministratorsOutsideWindow || config.AdminOnly);
+        if (!window.IsOpen && !preview)
         {
             reason = $"Outside the release window; opens {window.OpensLocal:yyyy-MM-dd}.";
             return false;

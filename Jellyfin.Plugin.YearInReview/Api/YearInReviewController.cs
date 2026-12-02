@@ -131,6 +131,11 @@ public class YearInReviewController : ControllerBase
             return Forbidden();
         }
 
+        if (SealedRefusal() is { } refusal)
+        {
+            return refusal;
+        }
+
         var result = await _jellystat.ProbeAsync(cancellationToken).ConfigureAwait(false);
         return OkJson(new { ok = result.Success, message = result.Message, latencyMs = result.LatencyMs });
     }
@@ -147,6 +152,11 @@ public class YearInReviewController : ControllerBase
         if (!await IsAdminAsync(cancellationToken).ConfigureAwait(false))
         {
             return Forbidden();
+        }
+
+        if (SealedRefusal() is { } refusal)
+        {
+            return refusal;
         }
 
         try
@@ -177,6 +187,11 @@ public class YearInReviewController : ControllerBase
             return Forbidden();
         }
 
+        if (SealedRefusal() is { } refusal)
+        {
+            return refusal;
+        }
+
         _reports.ClearCache();
         _logger.LogInformation("Year in Review cache cleared by {User}", User.Identity?.Name);
         return OkJson(new { ok = true });
@@ -191,6 +206,11 @@ public class YearInReviewController : ControllerBase
         if (!await IsAdminAsync(cancellationToken).ConfigureAwait(false))
         {
             return Forbidden();
+        }
+
+        if (SealedRefusal() is { } refusal)
+        {
+            return refusal;
         }
 
         var plugin = Plugin.Instance;
@@ -224,6 +244,11 @@ public class YearInReviewController : ControllerBase
         if (plugin is null)
         {
             return Error(StatusCodes.Status503ServiceUnavailable, "The plugin is still starting up.");
+        }
+
+        if (SealedRefusal() is { } refusal)
+        {
+            return refusal;
         }
 
         PluginConfiguration? incoming;
@@ -347,6 +372,25 @@ public class YearInReviewController : ControllerBase
 
     private IActionResult Forbidden()
         => Error(StatusCodes.Status403Forbidden, "Only administrators can do this.");
+
+    /// <summary>
+    /// Refuses the administrative endpoints while the closed release window has taken the dashboard away.
+    /// </summary>
+    /// <remarks>
+    /// Without this the sealing would be decorative: the menu entry is gone, but every endpoint behind it
+    /// still answers, so a scripted call could rebuild reports or rewrite settings for a plugin that
+    /// claims not to be available. The page and its endpoints have to agree, which is why
+    /// <c>KeepAdminDashboardLink</c> opens both rather than only the HTML.
+    /// </remarks>
+    /// <returns>A refusal when sealed, otherwise null.</returns>
+    private IActionResult? SealedRefusal()
+    {
+        var config = Plugin.Settings;
+        var window = ReleaseCalendar.Evaluate(config, DateTimeOffset.Now, ReleaseCalendar.ResolveTimeZone(config));
+        return DashboardAccess.EndpointsOpen(config, window.IsOpen)
+            ? null
+            : Error(StatusCodes.Status403Forbidden, DashboardAccess.SealedMessage(window));
+    }
 
     private ObjectResult Error(int statusCode, string message)
         => StatusCode(statusCode, new { message });
