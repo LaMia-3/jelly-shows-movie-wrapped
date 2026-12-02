@@ -66,11 +66,12 @@ zip, and the zip's checksum. You add that file's address to Jellyfin once and in
 this repository the address is whatever the CI job publishes to GitHub Pages:
 
 ```text
-https://REPLACE-ME/manifest.json      # <owner>.github.io/<repo>/manifest.json once the Pages site exists
+https://la-mia-3.github.io/jelly-shows-movie-wrapped/manifest.json
 ```
 
-It does not exist yet: no tag has been cut, and the CI that publishes it is still written for GitHub
-Actions rather than the server hosting this repository. Use option B until then.
+CI builds it and deploys it to GitHub Pages when a `v*` tag is pushed, so until the first tag exists this
+address answers 404 - use option B until then. Code lives on `git.nuggies.dev/LaMia`; the GitHub
+repository is the mirror that runs CI and hosts the catalog.
 
 To add it:
 

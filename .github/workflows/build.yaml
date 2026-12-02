@@ -163,7 +163,11 @@ jobs:
           REPO: ${{ github.event.repository.name }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          pages=${PAGES_URL_OVERRIDE:-https://${OWNER}.github.io/${REPO}}
+          # github.repository_owner keeps its capitalisation; the Pages host is the
+          # login lowercased. A capitalised host resolves in a browser, but jprm
+          # writes this string into every sourceUrl, so the catalog would
+          # advertise an address nobody types.
+          pages=${PAGES_URL_OVERRIDE:-https://${OWNER,,}.github.io/${REPO}}
           pages=${pages%/}
           zip=$(find dist -name '*.zip' | head -1)
           echo "Package:  $zip"
