@@ -1,0 +1,282 @@
+/*
+ * Approximation of jellyfin-web's dark theme and home-page chrome, for the offline preview only.
+ *
+ * The plugin's own stylesheet deliberately styles only the inside of the panel and borrows the
+ * client's theme variables, so a preview needs a host page that defines those variables, gives the
+ * header its height, and implements the .tabContent / .is-active pair that maintabsmanager drives in
+ * the real client. Nothing here ships.
+ */
+
+:root {
+    --themeAccentColor: #00a4dc;
+    --themeDarkAccentColor: #aa5cc3;
+    --paperBackground: rgba(255, 255, 255, .05);
+    --buttonBackground: rgba(255, 255, 255, .08);
+    --borderColor: rgba(255, 255, 255, .16);
+    --headerHeight: 3.6em;
+}
+
+html {
+    background: #101010;
+}
+
+body {
+    margin: 0;
+    background: #101010;
+    color: #eee;
+    font-family: "Noto Sans", "Segoe UI", system-ui, sans-serif;
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+button {
+    font: inherit;
+    color: inherit;
+}
+
+/* ---------------------------------------------------------------------------- header ---- */
+
+.headerShell {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 1.5em;
+    height: var(--headerHeight);
+    padding: 0 1.1em;
+    background: rgba(16, 16, 16, .92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: .4em;
+    font-weight: 700;
+    letter-spacing: .01em;
+    white-space: nowrap;
+}
+
+.logoGlyph {
+    width: 1.3em;
+    height: 1.3em;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #dd5cc3, #aa2f8f 60%, #6d1f5c);
+}
+
+.headerTabs {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.headerTabs::-webkit-scrollbar {
+    display: none;
+}
+
+.tabs-viewmenubar {
+    display: flex;
+    gap: .2em;
+    border: 0;
+}
+
+.emby-tabs-slider {
+    display: flex;
+    gap: .2em;
+}
+
+.emby-tab-button {
+    position: relative;
+    padding: .85em 1em;
+    background: none;
+    border: 0;
+    opacity: .62;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.emby-tab-button:hover {
+    opacity: .9;
+}
+
+.emby-tab-button.emby-tab-button-active {
+    opacity: 1;
+}
+
+.emby-tab-button-active:after {
+    content: "";
+    position: absolute;
+    left: .6em;
+    right: .6em;
+    bottom: .35em;
+    height: 3px;
+    border-radius: 3px;
+    background: var(--themeAccentColor);
+}
+
+.headerRight {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    opacity: .7;
+    white-space: nowrap;
+}
+
+.headerIcon {
+    width: 1.15em;
+    height: 1.15em;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.avatar {
+    width: 1.9em;
+    height: 1.9em;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #00a4dc, #005f80);
+}
+
+/* ---------------------------------------------------------------------------- page ---- */
+
+.pageWithAbsoluteTabs {
+    padding: calc(var(--headerHeight) + 1.2em) 1.5em 3em;
+    max-width: 90rem;
+    margin: 0 auto;
+}
+
+.tabContent {
+    display: none;
+}
+
+.tabContent.is-active {
+    display: block;
+}
+
+.mockHome {
+    opacity: .55;
+    padding: 2em 0;
+    text-align: center;
+    font-size: .95em;
+}
+
+.mockRow {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    gap: .8em;
+    margin-top: 1.4em;
+    opacity: .25;
+}
+
+.mockTile {
+    aspect-ratio: 2 / 3;
+    border-radius: .4em;
+    background: linear-gradient(160deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .04));
+}
+
+/* ---------------------------------------------------------------- dev toolbar ---- */
+
+.previewBar {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 30;
+    padding: .8rem .9rem;
+    border-radius: .6rem;
+    background: rgba(28, 28, 30, .95);
+    border: 1px solid rgba(255, 255, 255, .14);
+    box-shadow: 0 .6rem 1.6rem rgba(0, 0, 0, .5);
+    font-size: .78rem;
+    max-width: 17rem;
+}
+
+.previewBar h2 {
+    margin: 0 0 .5rem;
+    font-size: .72rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: #ffb86c;
+}
+
+.previewBar .previews {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .3rem;
+}
+
+.previewBar a,
+.previewBar label {
+    padding: .3rem .5rem;
+    border-radius: .35rem;
+    background: rgba(255, 255, 255, .08);
+    cursor: pointer;
+}
+
+.previewBar a[aria-current="true"] {
+    background: var(--themeAccentColor);
+    color: #04151c;
+    font-weight: 600;
+}
+
+.previewBar p {
+    margin: .6rem 0 0;
+    opacity: .6;
+    line-height: 1.35;
+}
+
+body.previewNarrow .pageWithAbsoluteTabs {
+    max-width: 420px;
+    padding-left: .9em;
+    padding-right: .9em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        transition: none !important;
+    }
+}
+
+/* A real Jellyfin page has a toast for this; the preview needs one to explain blocked links. */
+.previewToast {
+    position: fixed;
+    left: 50%;
+    bottom: 1.2em;
+    transform: translate(-50%, 200%);
+    z-index: 40;
+    max-width: 26rem;
+    padding: .7em 1em;
+    border-radius: .5em;
+    background: #2d2d30;
+    border: 1px solid rgba(255, 255, 255, .18);
+    font-size: .85rem;
+    transition: transform .25s ease;
+}
+
+.previewToast.is-shown {
+    transform: translate(-50%, 0);
+}
+
+.previewBar h2 {
+    cursor: pointer;
+}
+
+.previewBar h2:after {
+    content: " -";
+}
+
+.previewBar.is-collapsed h2:after {
+    content: " +";
+}
+
+.previewBar.is-collapsed .previews,
+.previewBar.is-collapsed p {
+    display: none;
+}

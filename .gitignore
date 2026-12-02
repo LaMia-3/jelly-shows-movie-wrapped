@@ -11,3 +11,5 @@ tools/smoke/.run/
 
 # Catalog staging produced by the publish job (manifest.json + the zips it serves).
 /site/
+/tools/preview/.preview/
+/tools/preview/.shots/

@@ -226,6 +226,7 @@ tools/stamp-meta.sh                    writes version, timestamp and changelog i
 tools/check-catalog.py                 refuses to publish a catalog that names the wrong bytes
 tools/ReportHarness/                   console checks for the calendar and the aggregation
 tools/smoke/run.sh                     real Jellyfin 12.4, end to end, with a stub Jellystat
+tools/preview/build.sh                 the tab on its own, in a stand-in Jellyfin shell, on canned data
 tools/apiprobe/                        reflection probe used to check 12.4 API shapes
 ```
 
