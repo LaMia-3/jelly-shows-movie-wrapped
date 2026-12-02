@@ -246,34 +246,6 @@ To bump the Jellyfin version, change `JellyfinVersion` in `Directory.Build.props
 `meta.json`, and `targetAbi` in `.github/workflows/build.yaml` together, then rebuild and re-check the
 tab. `tools/apiprobe` is there to answer "does this still exist in 12.5" without guessing.
 
-### Checks
-
-Nothing here needs a .NET SDK on the host; the build and the checks all run in the SDK container.
-
-```bash
-./build.sh                    # compile and package (this is what CI runs)
-bash tools/smoke/run.sh       # the whole thing against a real server
-```
-
-`tools/ReportHarness` is the fast half: a console program that runs `ReleaseCalendar` and
-`ReportAggregator` over a fixture year of history and checks the arithmetic, including the year boundary,
-wrap-around windows, rows that arrive as bigint strings, and the settings that switch parts off. Run it
-with `docker run --rm -v jwr_nuget:/root/.nuget/packages -v "$PWD":/src -w /src/tools/ReportHarness
---entrypoint bash mcr.microsoft.com/dotnet/sdk:10.0 dotnet run -c Release`.
-
-`tools/smoke/run.sh` is the slow half and the one that catches wiring mistakes: it starts Jellyfin 12.4
-plus a stub Jellystat, runs the first-run wizard, installs the freshly built DLL, and checks that the tags
-land in the served page, that the assets and the config page serve, that a report builds and lands on disk
-and is not rebuilt until the cache is cleared, that anonymous and non-admin callers are refused, that the
-Jellystat key is actually sent and never leaks into a browser-visible response, and that the middleware
-leaves `/System/Info` and `/Items` alone. It exits non-zero on a failing expectation, and `--keep` leaves
-both containers up so the tab can be opened in a browser at `http://127.0.0.1:8097`.
-
-Two known limits: in Docker the server does not adopt a `BaseUrl` path base under a port mapping and does
-not honour `X-Forwarded-Prefix`, so the prefixed variant of the injected URLs can only be checked behind
-the proxy you actually run; and with Git Bash, `docker -v` needs `MSYS_NO_PATHCONV=1` (or the `C:\...`
-form of the path) or the mount silently lands somewhere useless.
-
 ### CI
 
 `.github/workflows/build.yaml` is build, release and catalog; [Publishing](#publishing) explains what each
