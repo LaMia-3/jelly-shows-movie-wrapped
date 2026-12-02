@@ -265,16 +265,10 @@ GPL-3.0
 **This plugin was written by an AI** (the [pi](https://github.com/badlogic/pi-mono) coding agent), then
 **reviewed and tested by a person** - me.
 
-By "tested" I mean real checks, not vibes: `./build.sh` compiles clean against Jellyfin 12.4, 77 logic
-assertions pass in `tools/ReportHarness`, and 50 end-to-end assertions pass in `tools/smoke/run.sh` against
-a real Jellyfin 12.4 server with a stubbed Jellystat, including who is allowed to call what and that the
-API key never reaches a browser. That is genuinely more testing than a lot of hobby plugins get.
-
-It is not, however, code that has spent a year surviving other people's servers, odd Jellystat versions,
-weird reverse proxies, and the next Jellyfin update. It is a personal project on one server. Use at your
-own risk: it touches your media server and reads everyone's watch history, so read the source before you
-install it, keep an eye on it the first time, and don't blame me if it costs you an evening. There is no
-warranty, of the implied or express kind, and no promise of support or of future updates.
+It is a personal project on one server. Use at your own risk: it touches your media server and reads
+everyone's watch history, so read the source before you install it, keep an eye on it the first time, and
+don't blame me if it costs you an evening. There is no warranty, of the implied or express kind, and no
+promise of support or of future updates.
 
 **Because it was made with AI, I am not advertising it.** I am not posting it around, and I am not asking
 anyone to install it. If you found it and it helps, good - the code is here and available for you to change.
