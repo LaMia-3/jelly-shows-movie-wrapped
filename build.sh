@@ -14,6 +14,7 @@ set -eu
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
 IMAGE=${IMAGE:-mcr.microsoft.com/dotnet/sdk:10.0}
+NODE_IMAGE=${NODE_IMAGE:-node:22-alpine}
 NUGET_CACHE=${NUGET_CACHE:-jwr_nuget}
 PROJECT=Jellyfin.Plugin.YearInReview
 NAME=year-in-review
@@ -37,6 +38,15 @@ if [ "${1:-}" = clean ]; then
 fi
 
 echo "Building $NAME $VERSION against $IMAGE"
+
+# The client script and stylesheet are embedded resources, so nothing compiles them: a stray comma in
+# wrapped.js would build clean and show up as a blank tab in someone's browser. Parsing them here
+# costs about two seconds.
+MSYS_NO_PATHCONV=1 docker run --rm \
+    -v "$MOUNT:/src" \
+    -w /src \
+    --entrypoint sh "$NODE_IMAGE" \
+    -c 'for f in Jellyfin.Plugin.YearInReview/Client/*.js; do node --check "$f" || exit 1; done; echo "  client scripts parse"'
 
 # MSYS_NO_PATHCONV stops Git Bash from rewriting "/src/Jellyfin..." into a Windows path, which is
 # the one thing that makes the same command work in Git Bash, bash and a plain shell.

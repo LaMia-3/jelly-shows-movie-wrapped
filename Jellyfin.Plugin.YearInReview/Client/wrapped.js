@@ -121,14 +121,35 @@
             headers: headers,
             cache: 'no-store'
         }).then(function (response) {
-            if (response.status === 401 || response.status === 403) {
+            if (response.status === 401) {
                 throw new Error('not-signed-in');
             }
             if (!response.ok) {
-                throw new Error('The server answered ' + response.status + '.');
+                return response.text().then(function (body) {
+                    throw new Error(messageFrom(response.status, body));
+                });
             }
             return response.json();
         });
+    }
+
+    /* The plugin's own refusals are already sentences - a closed window, another user's year, a
+       Jellystat that will not answer - so pass those through rather than show a status code. A 403
+       is not a sign-in problem and must not be reported as one. */
+    function messageFrom(status, body) {
+        try {
+            var parsed = JSON.parse(body);
+            if (parsed && parsed.message) {
+                return parsed.message;
+            }
+        } catch (err) {
+            // An error page from a reverse proxy rather than the plugin.
+        }
+
+        if (status === 403) {
+            return 'forbidden';
+        }
+        return 'The server answered ' + status + '.';
     }
 
     function messageFor(err) {
@@ -306,6 +327,15 @@
                     ensureLoaded();
                 }
             });
+            return;
+        }
+
+        // The tab is normally absent outside the release window, but a window that closes while the
+        // home page sits open, or a tab opened before the plugin noticed, still lands here. Asking
+        // for that report only earns a refusal, so show the locked card instead.
+        if (state.status.unlocked === false && !state.report) {
+            state.busy = false;
+            render();
             return;
         }
 
@@ -633,8 +663,8 @@
         add(section, 'h2', 'wrSectionTitle', 'When you watched');
         var grid = add(section, 'div', 'wrTwoColumns');
 
-        columns(grid, 'Weekday', DAYS, byDay);
-        columns(grid, 'Time of day', hours24(), byHour);
+        columns(grid, 'Weekday', DAYS, byDay, 'hours');
+        columns(grid, 'Time of day', hours24(), byHour, 'minutes');
     }
 
     function hours24() {
@@ -653,7 +683,7 @@
         return total;
     }
 
-    function columns(parent, title, labels, values) {
+    function columns(parent, title, labels, values, unit) {
         var block = add(parent, 'div', 'wrColumns');
         add(block, 'div', 'wrColumnsTitle', title);
 
@@ -665,7 +695,7 @@
             var bar = add(column, 'div', 'wrColumnBar');
             var share = Math.round(((value || 0) / biggest) * 100);
             bar.style.height = Math.max(2, share) + '%';
-            bar.title = hours(value) + ' h';
+            bar.title = amount(value, unit);
 
             var label = labels[index];
             if (labels.length === 24) {
@@ -674,6 +704,15 @@
                 add(column, 'div', 'wrColumnTick', label);
             }
         });
+    }
+
+    /* Weekday time arrives in hours and hour-of-day time in minutes, which the bars do not care
+       about because they are only ever relative to the tallest one. The tooltips do care. */
+    function amount(value, unit) {
+        if (unit === 'minutes') {
+            return value >= 60 ? hours(value / 60) + ' h' : Math.round(value || 0) + ' min';
+        }
+        return hours(value) + ' h';
     }
 
     function renderDevices(parent, report) {
