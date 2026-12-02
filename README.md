@@ -1,7 +1,7 @@
 # Year in Review
 
 A Spotify-Wrapped-style year in review for your own Jellyfin, as a tab on the home page. Hours watched,
-the titles you actually sat through, genres, which days and hours you watch, your longest binge — built
+the titles you actually sat through, genres, which days and hours you watch, your longest binge - built
 from your own [Jellystat](https://github.com/Jellystat-Project/Jellystat) history and your own library.
 Released on a schedule: a year shows up once, then retires itself.
 
@@ -11,17 +11,10 @@ Released on a schedule: a year shows up once, then retires itself.
 
 ## What it looks like
 
-<!--
-  Screenshots go in docs/img/ (drop the files there, then uncomment).
-  Worth capturing, in this order:
-    tab.png        - the home page with the Year in Review tab, report showing
-    totals.png     - the top of the report: hours, movies vs shows, comparison to last year
-    tops.png       - top movies and top shows with posters
-    charts.png     - day-of-week and time-of-day charts
-    highlights.png - first watch, longest binge, longest day
-    admin.png      - dashboard settings page
-    mobile.png     - the tab on a phone
--->
+One scrolling page per year: the hours first, then how they split between movies and shows, the
+highlights, the titles you actually sat through with their posters, the genres, when in the week you
+watch, and which devices did it. Screenshots are the last thing missing from this file; the list of them
+lives in [`docs/img/`](docs/img/).
 
 <!-- ![The Year in Review tab on the home page](docs/img/tab.png) -->
 <!-- ![Hours, totals and last year's comparison](docs/img/totals.png) -->
@@ -57,7 +50,7 @@ Nothing phones home. The plugin talks to your Jellystat and your Jellyfin and no
 
 ## Requirements
 
-| | |
+| Requirement | Notes |
 | --- | --- |
 | Jellyfin | 12.4 or newer (`targetAbi` 12.4.0.0, `net10.0`) |
 | Jellystat | 2.x, watching this Jellyfin server, with an API key generated in its settings |
@@ -76,8 +69,8 @@ this repository the address is whatever the CI job publishes to GitHub Pages:
 https://REPLACE-ME/manifest.json      # <owner>.github.io/<repo>/manifest.json once the Pages site exists
 ```
 
-It does not exist yet, because the repository has not been pushed and no tag has been cut; cutting one is
-all that is missing. Use option B until then.
+It does not exist yet: no tag has been cut, and the CI that publishes it is still written for GitHub
+Actions rather than the server hosting this repository. Use option B until then.
 
 To add it:
 
