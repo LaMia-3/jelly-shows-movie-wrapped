@@ -201,51 +201,6 @@ from a form field - but a leaked key is a whole-server problem, not a single-acc
   in the admin panel as a side effect of viewing a report.
 - Nothing is sent anywhere except your Jellystat and your Jellyfin. No analytics, no external requests.
 
-## Development
-
-```text
-Jellyfin.Plugin.YearInReview/
-    Api/YearInReviewController.cs      endpoints: status, report, admin, and the two client assets
-    Client/wrapped.js                  the tab: injects itself, fetches, renders
-    Client/wrapped.css                 styles, on Jellyfin's theme variables with fallbacks
-    Configuration/PluginConfiguration.cs   every setting, plus validation and normalising
-    Configuration/configPage.html      the dashboard form
-    Jellystat/                         history rows and the paged client
-    Models/WrappedReport.cs            what a report contains
-    Services/ReleaseCalendar.cs        the window, in a time zone, across a year boundary
-    Services/ReportAggregator.cs       rows -> report. Pure and static, the part worth testing
-    Services/ReportService.cs          pull, resolve, aggregate, cache, rank
-    Services/ItemResolver.cs           item ids -> titles, genres, posters, via ILibraryManager
-    Services/ReportStore.cs            the on-disk JSON
-    Services/UserAccess.cs             who is asking, and whether they may see this
-    Tasks/PrebuildReportsTask.cs       the scheduled task
-    WebInjection/                      puts the script tag into the served page
-build.sh                               container build + package
-meta.json                              the plugin manifest; a release stamps version and changelog into it
-tools/stamp-meta.sh                    writes version, timestamp and changelog into the packaged copy
-tools/check-catalog.py                 refuses to publish a catalog that names the wrong bytes
-tools/ReportHarness/                   console checks for the calendar and the aggregation
-tools/smoke/run.sh                     real Jellyfin 12.4, end to end, with a stub Jellystat
-tools/preview/build.sh                 the tab on its own, in a stand-in Jellyfin shell, on canned data
-tools/apiprobe/                        reflection probe used to check 12.4 API shapes
-```
-
-Two things worth knowing before editing:
-
-- **The client bundle is an embedded resource**, so a JavaScript change means rebuilding the DLL and
-  restarting Jellyfin. There is no reload. The asset is served with an ETag over its contents, so browsers
-  do pick up a new build without a hard refresh.
-- **The injection middleware rewrites the served `index.html`** and nothing else: `/`, `/index.html`,
-  `/web/index.html`, and `/web/index.html` with a query. Jellyfin 12 routes the SPA with hashes, so there
-  are no extensionless server routes to catch, and pretending otherwise swallows API calls. It leaves
-  `HEAD` alone and handles a gzipped or brotli body. Emitted URLs are absolute and carry
-  `Request.PathBase`, because the document lives under `/web/` while the plugin's routes sit at the server
-  root: a URL relative to the document resolves to `/web/YearInReview/...`, which 404s.
-
-To bump the Jellyfin version, change `JellyfinVersion` in `Directory.Build.props`, `targetAbi` in
-`meta.json`, and `targetAbi` in `.github/workflows/build.yaml` together, then rebuild and re-check the
-tab. `tools/apiprobe` is there to answer "does this still exist in 12.5" without guessing.
-
 ## License
 
 GPL-3.0
