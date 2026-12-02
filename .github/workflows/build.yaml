@@ -1,5 +1,9 @@
 ---
-name: Build
+name: Build and publish
+
+# Pushes and pull requests get a build plus the installable zip as an artifact.
+# A tag additionally publishes a release and rebuilds the plugin catalog that Jellyfin polls, so
+# "cut a release" and "make it installable from the dashboard" are the same act.
 
 on:
   push:
@@ -11,11 +15,21 @@ on:
 env:
   PROJECT: Jellyfin.Plugin.YearInReview
   NAME: year-in-review
+  # Display name as meta.json spells it; the catalog is checked against it.
+  NAME_PRETTY: Year in Review
   DOTNET_NOLOGO: "true"
+
+# Two tags pushed together would otherwise deploy the catalog twice at once.
+concurrency:
+  group: catalog-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      zip: ${{ steps.package.outputs.zip }}
     steps:
       - uses: actions/checkout@v4
 
@@ -25,20 +39,37 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      # On a tag the tag wins: the catalog advertises whatever is inside the zip, so the zip has to be
+      # built with the released number rather than the one in the repository file.
       - name: Resolve version
         id: version
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "value=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
           else
-            sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' meta.json | head -1 \
-              | sed 's/^/value=/' >> "$GITHUB_OUTPUT"
+            version=$(grep -o '"version": *"[^"]*"' meta.json | head -1 | cut -d'"' -f4)
           fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "Building version $version"
+
+      # The tag's subject line becomes the changelog a user sees in the dashboard. Annotated tags only;
+      # a lightweight tag falls back to a plain sentence.
+      - name: Resolve changelog
+        id: changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          text=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$TAG" 2>/dev/null | head -1)
+          echo "value=$text" >> "$GITHUB_OUTPUT"
 
       - name: Build
         run: dotnet publish "$PROJECT" -c Release -p:Version="${{ steps.version.outputs.value }}" -o dist/publish
 
       - name: Package
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+          CHANGELOG_TEXT: ${{ steps.changelog.outputs.value }}
         run: |
           stage="dist/$NAME"
           mkdir -p "$stage"
@@ -46,22 +77,155 @@ jobs:
           # in the publish output at all, and shipping them would break the host that loads us.
           cp "dist/publish/$PROJECT.dll" "dist/publish/$PROJECT.pdb" "dist/publish/$PROJECT.deps.json" \
              meta.json "$stage/"
-          (cd "$stage" && zip -qr "$GITHUB_WORKSPACE/dist/${NAME}_${{ steps.version.outputs.value }}.zip" .)
-          # Printed rather than wired into outputs: a plugin repo's repo.json wants this digest, and it
-          # is handy to copy from the log when publishing by hand.
-          sha256sum "dist/${NAME}_${{ steps.version.outputs.value }}.zip"
+          bash tools/stamp-meta.sh "$stage" "$VERSION" "$CHANGELOG_TEXT"
+          zip="dist/${NAME}_${VERSION}.zip"
+          (cd "$stage" && zip -qr "$OLDPWD/$zip" .)
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          # The catalog pins the package by its MD5 digest (that is what Jellyfin compares after
+          # download), so print it next to the sha256 you would check by hand.
+          md5sum "$zip"
+          sha256sum "$zip"
           ls -l dist
 
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.NAME }}-${{ steps.version.outputs.value }}
+          name: package
           path: dist/${{ env.NAME }}_${{ steps.version.outputs.value }}.zip
 
-      # A tagged build is the release; a branch build only leaves the artifact for inspection.
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  release:
+    name: Attach to release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          files: dist/${{ env.NAME }}_${{ steps.version.outputs.value }}.zip
+          name: package
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/${{ env.NAME }}_${{ needs.build.outputs.version }}.zip
           generate_release_notes: true
+
+  # Produces the manifest.json a Jellyfin admin adds under Dashboard -> Plugins -> Plugin
+  # repositories, and the zip it points at, and serves both from GitHub Pages.
+  #
+  # Requirements, none of which CI can check for you:
+  #   Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+  # The URL is https://<owner>.github.io/<repo>/ unless you set the PAGES_URL repository variable
+  # (set it when you use a custom domain, or when the Pages site is not the repository name).
+  catalog:
+    name: Publish plugin catalog
+    needs: [build, release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      # Only for tools/check-catalog.py and the landing page; the package itself comes from the artifact.
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: dist
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # jprm is the tool the official Jellyfin catalog is built with, so its output is by definition
+      # what a Jellyfin server expects. Pinned to the version this workflow was verified against;
+      # its manifest schema has changed between minor versions, so treat a bump as a real change.
+      - name: Install jprm
+        run: python -m pip install --disable-pip-version-check "jprm==1.1.0"
+
+      - name: Build catalog
+        id: gen
+        env:
+          PAGES_URL_OVERRIDE: ${{ vars.PAGES_URL }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          pages=${PAGES_URL_OVERRIDE:-https://${OWNER}.github.io/${REPO}}
+          pages=${pages%/}
+          zip=$(find dist -name '*.zip' | head -1)
+          echo "Package:  $zip"
+          echo "Catalog:  $pages/manifest.json"
+
+          # jprm refuses to init where a manifest already exists, so start from nothing rather than
+          # from whatever a re-run left behind.
+          rm -rf site
+          mkdir -p site
+          python -m jprm repo init site
+          # No --plugin-url: jprm copies the zip to <site>/<slug>/<slug>_<version>.zip and writes that
+          # same path into sourceUrl, so the manifest cannot drift from what is actually published.
+          python -m jprm repo add --url "$pages" site "$zip"
+          python -m jprm repo list site
+
+          # jprm has no "validate" subcommand, and a catalog that looks fine but names the wrong bytes
+          # is the failure that reaches a user: Jellyfin downloads the zip, compares the digest, and
+          # reports something unhelpful. tools/check-catalog.py checks what actually breaks.
+          python tools/check-catalog.py \
+              --site site \
+              --zip "$zip" \
+              --pages "$pages" \
+              --version "$VERSION" \
+              --name "${{ env.NAME_PRETTY }}"
+
+          echo "pages=$pages" >> "$GITHUB_OUTPUT"
+
+      # A human landing on the Pages URL should learn what to paste into Jellyfin, not see a directory.
+      - name: Landing page
+        env:
+          PAGES: ${{ steps.gen.outputs.pages }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          {
+            echo '<!doctype html><meta charset=utf-8>'
+            echo '<meta name=viewport content="width=device-width,initial-scale=1">'
+            echo '<title>Year in Review plugin catalog</title>'
+            echo '<body style="font:16px/1.6 system-ui;max-width:44rem;margin:3rem auto;padding:0 1rem">'
+            echo '<h1>Year in Review &mdash; Jellyfin plugin catalog</h1>'
+            echo "<p>Version $VERSION. Add this address in Jellyfin under"
+            echo '<strong>Dashboard &rarr; Plugins &rarr; Plugin repositories</strong>:</p>'
+            echo "<pre style=\"background:#f4f4f6;padding:.75rem;overflow:auto\">$PAGES/manifest.json</pre>"
+            echo '<p>Then install <strong>Year in Review</strong> from the plugin list and restart.</p>'
+            echo '<p><a href="manifest.json">manifest.json</a> &middot; this catalog is generated by CI.</p>'
+            echo '</body>'
+          } > site/index.html
+          find site -type f -exec ls -l {} \;
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: What to paste into Jellyfin
+        env:
+          PAGES: ${{ steps.gen.outputs.pages }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          {
+            echo "## Year in Review $VERSION published"
+            echo
+            echo "Add this as a plugin repository in Jellyfin:"
+            echo
+            echo "\`\`\`"
+            echo "$PAGES/manifest.json"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"

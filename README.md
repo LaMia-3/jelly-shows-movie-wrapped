@@ -68,23 +68,30 @@ Nothing phones home. The plugin talks to your Jellystat and your Jellyfin and no
 
 ### Option A - add the plugin manifest (recommended once published)
 
-A Jellyfin plugin catalog is one JSON file that points at the plugin manifest, which in turn points at the
-zip. For this plugin, both are placeholders until they are published:
+A Jellyfin plugin catalog is one JSON file: a list of packages, each with its versions, the URL of the
+zip, and the zip's checksum. You add that file's address to Jellyfin once and installs come from it. For
+this repository the address is whatever the CI job publishes to GitHub Pages:
 
 ```text
-plugin manifest:   https://REPLACE-ME/YearInReview/manifest.json
-repository (repo.json): https://REPLACE-ME/YearInReview/repo.json
+https://REPLACE-ME/manifest.json      # <owner>.github.io/<repo>/manifest.json once the Pages site exists
 ```
 
-To add it to Jellyfin:
+It does not exist yet, because the repository has not been pushed and no tag has been cut. See
+[Publishing](#publishing) - it is one `git tag` away - and use option B until then. This plugin is
+deliberately not submitted to the official Jellyfin catalog.
 
-1. Dashboard → **Plugins** → **Plugin repositories** (or "Catalogs") → add a repository, and paste the
-   `repo.json` URL above once it is real.
-2. Dashboard → **Plugins** → **Install** → find **Year in Review** → install.
-3. Restart Jellyfin when prompted.
+To add it:
 
-Until the URLs above exist, use option B. See [Publishing](#publishing) for what has to change to make them
-real, and note that this plugin is deliberately not submitted to the official catalog.
+1. Dashboard → **Plugins** → **Plugin repositories** → **Add plugin repository**, paste the URL above, save.
+2. Dashboard → **Plugins** → **Install** → **Year in Review** → install.
+3. Restart Jellyfin when prompted. The plugin is only loaded at startup, so the tab will not appear until
+   you do.
+
+What you paste is the address of the catalog file itself, not a web page about the plugin - the same shape
+as the official one, `https://repo.jellyfin.org/files/plugin/manifest.json`. Jellyfin keeps the list in
+`system.xml` under `PluginRepositories`, which is the place to look when a repository refuses to save.
+Jellyfin fetches catalogs on a scheduled task called **Update Plugins**, so a brand new repository can take
+a moment or a manual run of that task to show anything.
 
 ### Option B - install the package by hand
 
@@ -99,7 +106,10 @@ Grab `year-in-review_<version>.zip` from the releases and extract it into a fold
     meta.json
 ```
 
-Keep those four files at the top level of that folder - the loader looks for the DLL next to `meta.json`.
+Keep those four files at the top level of that folder - the loader looks for `meta.json` next to the DLL.
+The folder name is yours to choose; when Jellyfin installs a plugin from a catalog it names the folder
+after the plugin and version, which is why you may see `Year in Review_0.1.0.0` there instead.
+
 Then restart Jellyfin; a plugin is only read at startup.
 
 On Docker the data directory is usually `/config`, so the path is
@@ -236,7 +246,9 @@ Jellyfin.Plugin.YearInReview/
     Tasks/PrebuildReportsTask.cs       the scheduled task
     WebInjection/                      puts the script tag into the served page
 build.sh                               container build + package
-meta.json                              the plugin manifest; its version is the release version
+meta.json                              the plugin manifest; a release stamps version and changelog into it
+tools/stamp-meta.sh                    writes version, timestamp and changelog into the packaged copy
+tools/check-catalog.py                 refuses to publish a catalog that names the wrong bytes
 tools/ReportHarness/                   console checks for the calendar and the aggregation
 tools/smoke/run.sh                     real Jellyfin 12.4, end to end, with a stub Jellystat
 tools/apiprobe/                        reflection probe used to check 12.4 API shapes
@@ -288,30 +300,82 @@ form of the path) or the mount silently lands somewhere useless.
 
 ### CI
 
-`.github/workflows/build.yaml` builds on push and on tags, and attaches the package to a release. Move it
-to `.forgejo/workflows/` unchanged if the repository lives on Forgejo — the syntax it uses is common to
-both.
+`.github/workflows/build.yaml` is build, release and catalog; [Publishing](#publishing) explains what each
+job does and what a tag means. The build job is portable to Forgejo as-is (the syntax it uses is common to
+both, so a copy to `.forgejo/workflows/` works); the catalog deploy is the GitHub-specific part and has a
+Forgejo variant noted there.
 
 ### Publishing
 
-This is the part that has to change before the manifest URLs in [Install](#option-a--add-the-plugin-manifest-recommended-once-published)
-stop being placeholders:
+One tagged push publishes everything. `.github/workflows/build.yaml` has three jobs: **build** (compile,
+package, artifact on every push), **release** (attach the zip to the tag's release), and **catalog** (build
+the `manifest.json` Jellyfin polls, put the zip beside it, and deploy both to GitHub Pages).
 
-1. Edit `meta.json`: `owner`, `ownerUrl`, `url`, and `versions`. `versions` is the URL of the catalog file
-   Jellyfin polls, so it has to be wherever you actually host it. `guid` is this plugin's identity - change
-   it later and every existing installation has to be removed and re-added.
-2. Publish the zip somewhere with a stable URL. A release on the repository is the usual answer; a tagged
-   push builds and attaches it.
-3. Produce the manifest and catalog. `jprm` does both from the zip and is what `action.yml` drives:
-   `python -m jprm repo init <dir>` then `python -m jprm repo add --url <public-url> --plugin-url <zip-url>
-   <dir> <zip>`, which writes `manifest.json` and `repo.json` for you. Serving that directory over HTTP gives
-   you the two URLs to put in Jellyfin and back in `meta.json`.
-4. Re-check the checksum: the catalog pins the package by digest, so an edited-and-reuploaded zip without a
-   republished catalog will be refused. The CI log prints `sha256sum` of the package for exactly this reason.
+Setup, once per repository:
 
-`action.yml` in the root is the manifest manager from the Jellyfin plugin template (it publishes to
-`gh-pages`). Its defaults point at LizardByte's repository - set `gh_pages_url`, `repository`,
-`committer_name` and `committer_email` if you use it.
+1. Fill in the identity fields in `meta.json`: `owner`, `ownerUrl`, `url`. `guid` is the plugin's identity -
+   change it later and every existing install has to be removed and re-added. `versions` is a leftover from
+   the old one-file-per-plugin format; the address that matters is the catalog you paste into Jellyfin.
+2. Settings → **Pages** → Build and deployment → Source: **GitHub Actions**. CI cannot check this for you;
+   the deploy step fails with a message about Pages not being enabled if you skip it.
+3. If the Pages site is not the plain project site - custom domain, or a site that is not named after the
+   repository - set the repository variable `PAGES_URL` to the base URL. Otherwise it is derived as
+   `https://<owner>.github.io/<repo>`.
+4. Tag and push: `git tag -a v0.1.0.0 -m "First release" && git push --follow-tags`.
+
+What the tag means, because the number has to agree in three places:
+
+- The tag is the version. `v0.1.0.0` becomes the assembly version and is stamped into the `meta.json`
+  **inside the zip**, which is the copy the catalog reads - a zip that still says the old number gets
+  advertised as the old number. `tools/stamp-meta.sh` does the stamping.
+- The tag's subject line becomes the `changelog` a user reads in the dashboard. Annotated tags only;
+  a lightweight tag falls back to "Release <version>.". jprm refuses to build a catalog at all when
+  `changelog` is missing from `meta.json`, so keep the key in the repository file.
+- The catalog job then runs `tools/check-catalog.py`, which fails the build if the manifest advertises a
+  version that was not built, points `sourceUrl` at a file that is not in the site, has a checksum that is
+  not the MD5 of the package it will serve, or carries an `imageUrl` ending in `/None` (what `"image": null`
+  in `meta.json` turns into). jprm has no validate command, so this is the gate.
+- The run summary prints the address to paste into Jellyfin, and the Pages site itself has a landing page
+  saying the same thing.
+
+The catalog is generated with `jprm` (pinned to 1.1.0, the version verified here - its manifest schema has
+changed between minor versions, so a bump is a deliberate act). Its entry for this plugin looks like:
+
+```json
+{
+  "guid": "4d8b0b04-9e5c-477d-ae86-3c11ba93e217",
+  "name": "Year in Review",
+  "versions": [{
+    "version": "0.1.0.0",
+    "changelog": "First release",
+    "targetAbi": "12.4.0.0",
+    "sourceUrl": "https://<pages>/year-in-review/year-in-review_0.1.0.0.zip",
+    "checksum": "<md5 of the zip>",
+    "timestamp": "2026-12-02T19:11:02Z"
+  }]
+}
+```
+
+`checksum` is an MD5 because that is what Jellyfin compares after downloading; `sha256sum` is printed in CI
+for humans only. The zip in the release and the zip the catalog points at are the same bytes - jprm copies
+the package into the site directory and writes that path into `sourceUrl`, so the two cannot drift apart.
+
+The whole path was checked against a stock Jellyfin 12.4 with the catalog served on a private network:
+`GET /Packages?context=plugin` listed `Year in Review 0.1.0.0` from the manifest, `POST
+/Packages/Installed/Year%20in%20Review` downloaded it and passed the checksum, a restart logged
+`Loaded plugin: Year in Review 0.1.0.0`, and `/YearInReview/Status` answered. Adding the repository
+yourself against a real Pages URL is the only part that cannot be tested locally.
+
+`action.yml` in the root is the manifest manager that ships with the Jellyfin plugin template. CI here does
+not use it (it publishes to `gh-pages` via a branch push and its defaults point at LizardByte's repository);
+it is left in place in case you prefer it, in which case set `gh_pages_url`, `repository`, `committer_name`
+and `committer_email`.
+
+**On Forgejo instead of GitHub:** the build and release jobs carry over unchanged; only the catalog deploy
+is GitHub-specific. Forgejo serves Pages from a `pages` branch, so replace `upload-pages-artifact` and
+`deploy-pages` with a push of the generated `site/` directory to that branch, and derive the URL as
+`https://pages.<your-host>/<user>/<repo>` (or whatever your Pages domain is). The `jprm` commands and
+`tools/check-catalog.py` are the same either way.
 
 ## License
 

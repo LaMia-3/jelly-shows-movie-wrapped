@@ -11,9 +11,9 @@
     "ownerUrl": "https://example.invalid/jelly-shows-movie-wrapped",
     "executables": [],
     "timestamp": "2026-01-01T00:00:00Z",
+    "changelog": "First release.",
     "url": "https://example.invalid/jelly-shows-movie-wrapped",
     "versions": "https://example.invalid/jelly-shows-movie-wrapped/repo.json",
-    "image": null,
     "checksum": null,
     "metaUrl": null,
     "defaultChecksum": null

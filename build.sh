@@ -22,7 +22,8 @@ NAME=year-in-review
 # `pwd -W` reports the Windows form, which it does. On Linux and macOS the fallback is correct.
 MOUNT=$(cd "$ROOT" && pwd -W 2>/dev/null || pwd)
 
-VERSION=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/meta.json" | head -1)
+# meta.json holds the version you are developing towards; a release passes its own in as VERSION.
+VERSION=${VERSION:-$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$ROOT/meta.json" | head -1)}
 if [ -z "$VERSION" ]; then
     echo "meta.json has no \"version\"." >&2
     exit 1
@@ -58,6 +59,10 @@ cp "$ROOT/dist/publish/$ASSEMBLY.dll" \
    "$ROOT/dist/publish/$ASSEMBLY.pdb" \
    "$ROOT/dist/publish/$ASSEMBLY.deps.json" \
    "$ROOT/meta.json" "$STAGE/"
+
+# The plugin catalog reads the version out of the meta.json inside the zip, so the packaged copy is
+# stamped rather than trusted. jprm also refuses to build a catalog when "changelog" is absent.
+bash "$ROOT/tools/stamp-meta.sh" "$STAGE" "$VERSION" "${CHANGELOG:-}"
 
 ZIP="$ROOT/dist/${NAME}_$VERSION.zip"
 rm -f "$ZIP"

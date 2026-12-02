@@ -39,7 +39,34 @@ class ProbeApp
 
         _mlc = new MetadataLoadContext(new PathAssemblyResolver(unique));
 
-        var wanted = args.Length > 0 ? args : new[] { "IUserManager", "Policies", "ILibraryManager", "InternalItemsQuery", "IScheduledTask", "PluginPageInfo", "IApplicationPaths", "User", "RequiresElevationAttribute", "ImageType", "Episode", "IPlugin" };
+        // "~~Needle" lists every public type whose name contains Needle, which is how you find the
+        // type you are looking for when you do not know what it is called.
+        foreach (var w in args.Where(a => a.StartsWith("~~", StringComparison.Ordinal)))
+        {
+            foreach (var dll in new[] { "MediaBrowser.Controller.dll", "MediaBrowser.Model.dll", "MediaBrowser.Common.dll" })
+            {
+                var path = FindDll(dll);
+                if (path == null) continue;
+                try
+                {
+                    var asm = _mlc.LoadFromAssemblyPath(path);
+                    foreach (var t in asm.GetTypes().Where(t => t != null && t.IsPublic && t.Name.Contains(w.Substring(2))))
+                        Console.WriteLine($"{dll}  {t.FullName}");
+                }
+                catch (ReflectionTypeLoadException e)
+                {
+                    foreach (var t in e.Types.Where(t => t != null && t.IsPublic && t.Name.Contains(w.Substring(2))))
+                        Console.WriteLine($"{dll}  {t.FullName}");
+                }
+            }
+        }
+
+        var wanted = args.Where(a => !a.StartsWith("~~", StringComparison.Ordinal)).ToArray();
+        if (wanted.Length == 0)
+        {
+            wanted = new[] { "IUserManager", "Policies", "ILibraryManager", "InternalItemsQuery", "IScheduledTask", "PluginPageInfo", "IApplicationPaths", "User", "RequiresElevationAttribute", "ImageType", "Episode", "IPlugin" };
+        }
+
         foreach (var w in wanted) Dump(w);
     }
 
