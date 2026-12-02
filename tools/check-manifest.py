@@ -97,7 +97,9 @@ def main() -> int:
 
     versions = package.get("versions")
     if not isinstance(versions, list) or not versions:
-        print("::error::versions is missing or empty, so the catalog offers nothing", file=sys.stderr)
+        # Goes through bad() rather than printing and returning ok: an empty list is the one shape that
+        # leaves nothing for the summary below to summarise.
+        bad("versions is missing or empty, so the catalog offers nothing")
         return report(args.manifest)
 
     seen_version: dict[str, int] = {}
@@ -173,12 +175,16 @@ def report(manifest: Path) -> int:
             print(f"::error::{message}", file=sys.stderr)
         print(f"\n{manifest}: {len(problems)} problem(s)", file=sys.stderr)
         return 1
-    catalog = json.loads(manifest.read_text(encoding="utf-8"))
-    versions = catalog[0]["versions"]
+    # Only reached when nothing was flagged, but it stays total anyway: a summary that throws would hide
+    # the fact that the file is fine.
+    package = json.loads(manifest.read_text(encoding="utf-8"))[0]
+    versions = package["versions"]
     print(f"{manifest}: ok")
-    print(f"  plugin:     {catalog[0]['name']} ({catalog[0]['guid']})")
+    print(f"  plugin:     {package['name']} ({package['guid']})")
     print(f"  versions:   {len(versions)} ({', '.join(v['version'] for v in versions)})")
-    print(f"  newest:     {versions[0]['version']} for Jellyfin {versions[0]['targetAbi']}")
+    if versions:
+        newest = max(versions, key=lambda v: version_key(v["version"]))
+        print(f"  newest:     {newest['version']} for Jellyfin {newest['targetAbi']}")
     return 0
 
 
