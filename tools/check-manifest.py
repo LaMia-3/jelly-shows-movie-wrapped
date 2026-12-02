@@ -34,6 +34,7 @@ from pathlib import Path
 ENTRY_FIELDS = ("version", "changelog", "targetAbi", "sourceUrl", "checksum", "timestamp")
 PLUGIN_FIELDS = ("guid", "name", "description", "overview", "owner", "category")
 CHECKSUM = re.compile(r"^[0-9a-f]{32}$")
+IMAGE_URL = re.compile(r"^https://\S+\.(png|jpe?g|svg|webp)$", re.IGNORECASE)
 
 problems: list[str] = []
 
@@ -87,6 +88,13 @@ def main() -> int:
     if args.name and package.get("name") != args.name:
         bad(f"name is {package.get('name')!r}, expected {args.name!r}")
 
+    # PackageInfo.imageUrl ("the tile") is optional, so a blank one is only a missed advert. A *broken*
+    # one is worse than none: the catalog shows nothing where the artwork should be and there is no
+    # error anywhere to say why, so the format is checked here even without --check-urls.
+    image_url = package.get("imageUrl") or ""
+    if image_url and not IMAGE_URL.match(image_url):
+        bad(f"imageUrl {image_url!r} is not an https URL to an image file")
+
     versions = package.get("versions")
     if not isinstance(versions, list) or not versions:
         print("::error::versions is missing or empty, so the catalog offers nothing", file=sys.stderr)
@@ -134,6 +142,16 @@ def main() -> int:
         bad(f"versions are not newest first: {', '.join(order)} (expected {', '.join(sorted_desc)})")
 
     if args.check_urls:
+        if image_url:
+            request = urllib.request.Request(
+                image_url, method="HEAD", headers={"User-Agent": "jellyfin-manifest-check"}
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    if response.status >= 400:
+                        bad(f"imageUrl {image_url} answers {response.status}")
+            except Exception as exc:  # noqa: BLE001 - a moved file is the usual cause
+                bad(f"imageUrl {image_url} is not reachable ({exc}); the catalog tile will be blank")
         for entry in versions:
             url = entry.get("sourceUrl") or ""
             if not url:
