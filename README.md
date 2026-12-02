@@ -249,9 +249,7 @@ tab. `tools/apiprobe` is there to answer "does this still exist in 12.5" without
 ### CI
 
 `.github/workflows/build.yaml` is build, release and catalog; [Publishing](#publishing) explains what each
-job does and what a tag means. The build job is portable to Forgejo as-is (the syntax it uses is common to
-both, so a copy to `.forgejo/workflows/` works); the catalog deploy is the GitHub-specific part and has a
-Forgejo variant noted there.
+job does and what a tag means.
 
 ### Publishing
 
@@ -318,12 +316,6 @@ yourself against a real Pages URL is the only part that cannot be tested locally
 not use it (it publishes to `gh-pages` via a branch push and its defaults point at LizardByte's repository);
 it is left in place in case you prefer it, in which case set `gh_pages_url`, `repository`, `committer_name`
 and `committer_email`.
-
-**On Forgejo instead of GitHub:** the build and release jobs carry over unchanged; only the catalog deploy
-is GitHub-specific. Forgejo serves Pages from a `pages` branch, so replace `upload-pages-artifact` and
-`deploy-pages` with a push of the generated `site/` directory to that branch, and derive the URL as
-`https://pages.<your-host>/<user>/<repo>` (or whatever your Pages domain is). The `jprm` commands and
-`tools/check-catalog.py` are the same either way.
 
 ## License
 
