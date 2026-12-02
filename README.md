@@ -59,19 +59,21 @@ Nothing phones home. The plugin talks to your Jellystat and your Jellyfin and no
 
 ## Install
 
-### Option A - add the plugin manifest (recommended once published)
+### Option A - add the plugin catalog (recommended)
 
 A Jellyfin plugin catalog is one JSON file: a list of packages, each with its versions, the URL of the
-zip, and the zip's checksum. You add that file's address to Jellyfin once and installs come from it. For
-this repository the address is whatever the CI job publishes to GitHub Pages:
+zip, and the zip's checksum. You add that file's address to Jellyfin once and installs come from it:
 
 ```text
-https://lamia-3.github.io/jelly-shows-movie-wrapped/manifest.json
+https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/manifest.json
 ```
 
-CI builds it and deploys it to GitHub Pages when a `v*` tag is pushed, so until the first tag exists this
-address answers 404 - use option B until then. Code lives on `git.nuggies.dev/LaMia`; the GitHub
-repository is the mirror that runs CI and hosts the catalog.
+That file is `manifest.json` in this repository, and it is committed rather than hosted: pushing a `v*`
+tag builds the package, attaches it to the release, and appends one entry to the file. Nothing serves a
+site, so there is no Pages deployment to keep alive and the catalog history is a git log you can read.
+Every entry is an append - a version already advertised is never rewritten, because servers are polling
+it. The code itself lives on `git.nuggies.dev/LaMia` too; the GitHub repository is what runs CI and what
+Jellyfin reads, and it is a commit ahead of the mirror between a release and the next sync.
 
 To add it:
 
@@ -88,8 +90,8 @@ a moment or a manual run of that task to show anything.
 
 ### Option B - install the package by hand
 
-Grab `year-in-review_<version>.zip` from the releases and extract it into a folder named
-`year-in-review` inside your plugins directory:
+Grab `year-in-review_<version>.zip` from the releases - the same bytes the catalog points at - and
+extract it into a folder named `year-in-review` inside your plugins directory:
 
 ```text
 <jellyfin data>/plugins/year-in-review/
