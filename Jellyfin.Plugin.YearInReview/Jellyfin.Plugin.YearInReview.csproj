@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Jellyfin.Plugin.YearInReview</AssemblyName>
+    <RootNamespace>Jellyfin.Plugin.YearInReview</RootNamespace>
+    <AnalysisMode>Default</AnalysisMode>
+    <!-- CA1303 (localizable strings) and friends are noise for a plugin with inline English copy. -->
+    <NoWarn>$(NoWarn);CA1303;CA1062;CA1848;CA2007;SA1101;SA1600;SA1601</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The controller and the middleware need ASP.NET Core, which the host already provides. A
+         framework reference compiles against it without copying any of it into the plugin output. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+
+    <PackageReference Include="Jellyfin.Controller" Version="[$(JellyfinVersion)]">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+    <PackageReference Include="Jellyfin.Model" Version="[$(JellyfinVersion)]">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Admin settings page (rendered by Jellyfin's plugin-page host). -->
+    <EmbeddedResource Include="Configuration\configPage.html" />
+    <!-- Client bundle injected into the web shell. Served by ClientAssetController. -->
+    <EmbeddedResource Include="Client\wrapped.js">
+      <LogicalName>Jellyfin.Plugin.YearInReview.Client.wrapped.js</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Client\wrapped.css">
+      <LogicalName>Jellyfin.Plugin.YearInReview.Client.wrapped.css</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+</Project>

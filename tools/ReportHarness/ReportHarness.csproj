@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>false</ImplicitUsings>
+    <RootNamespace>YearInReview.Harness</RootNamespace>
+    <!-- Scratch harness: no analyzers, no style rules, nothing shipped. -->
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <AnalysisLevel>none</AnalysisLevel>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);SA0001;CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Jellyfin.Plugin.YearInReview/Jellyfin.Plugin.YearInReview.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The plugin ships without the Jellyfin assemblies (the server provides them), so this process
+         has to pull the runtime copies in itself or nothing loads. -->
+    <PackageReference Include="Jellyfin.Controller" Version="[$(JellyfinVersion)]" />
+    <PackageReference Include="Jellyfin.Model" Version="[$(JellyfinVersion)]" />
+  </ItemGroup>
+
+</Project>

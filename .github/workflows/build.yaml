@@ -1,0 +1,67 @@
+---
+name: Build
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  PROJECT: Jellyfin.Plugin.YearInReview
+  NAME: year-in-review
+  DOTNET_NOLOGO: "true"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Jellyfin 12 plugins are net10.0. Keep this, JellyfinVersion in Directory.Build.props,
+      # framework in meta.json and targetAbi in meta.json in step with each other.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "value=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' meta.json | head -1 \
+              | sed 's/^/value=/' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        run: dotnet publish "$PROJECT" -c Release -p:Version="${{ steps.version.outputs.value }}" -o dist/publish
+
+      - name: Package
+        run: |
+          stage="dist/$NAME"
+          mkdir -p "$stage"
+          # Only these four files. The Jellyfin assemblies are ExcludeAssets=runtime, so they are not
+          # in the publish output at all, and shipping them would break the host that loads us.
+          cp "dist/publish/$PROJECT.dll" "dist/publish/$PROJECT.pdb" "dist/publish/$PROJECT.deps.json" \
+             meta.json "$stage/"
+          (cd "$stage" && zip -qr "$GITHUB_WORKSPACE/dist/${NAME}_${{ steps.version.outputs.value }}.zip" .)
+          # Printed rather than wired into outputs: a plugin repo's repo.json wants this digest, and it
+          # is handy to copy from the log when publishing by hand.
+          sha256sum "dist/${NAME}_${{ steps.version.outputs.value }}.zip"
+          ls -l dist
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}-${{ steps.version.outputs.value }}
+          path: dist/${{ env.NAME }}_${{ steps.version.outputs.value }}.zip
+
+      # A tagged build is the release; a branch build only leaves the artifact for inspection.
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/${{ env.NAME }}_${{ steps.version.outputs.value }}.zip
+          generate_release_notes: true

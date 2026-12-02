@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Year in Review</title>
+</head>
+<body>
+    <!--
+        Loaded by the dashboard through GET web/ConfigurationPage?name=Year in Review, then injected
+        by jellyfin-web's viewManager, which upgrades the is="emby-*" elements listed in data-require
+        and fires "pageshow" on this root element. The page is served as stored: Jellyfin does no
+        placeholder replacement, so every request below goes through window.ApiClient, which supplies
+        both the server address (including a reverse-proxy path base) and the auth header.
+    -->
+    <div id="yearInReviewConfigPage" data-role="page" class="page type-interior pluginConfigurationPage"
+         data-require="emby-input,emby-button,emby-select,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+
+                <p>
+                    Reads your play history from <strong>Jellystat</strong> and titles, genres and posters
+                    from this Jellyfin library, then shows each user their own year as a tab on the home
+                    page. Everything below applies the next time a report is built; saving clears cached
+                    reports so an edit is not hidden behind a cache that still holds the old numbers.
+                </p>
+
+                <form id="yearInReviewConfigForm">
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Jellystat connection</h2>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurEnabled" type="checkbox" is="emby-checkbox" />
+                                <span>Turn the plugin on</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Off injects nothing at all: no tab, no script, no requests. Use this rather
+                                than deleting the plugin to stand the feature down between releases.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurUrl">Jellystat URL</label>
+                            <input id="jiurUrl" type="text" is="emby-input" autocomplete="off"
+                                   placeholder="https://jellystat.example.com:3000" />
+                            <div class="fieldDescription">
+                                The address this Jellyfin server can reach, which is not always the address
+                                you type in a browser. Use the container or host name from Jellyfin's own
+                                network, and leave off any trailing slash.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurApiKey">Jellystat API key</label>
+                            <div class="jiurKeyRow">
+                                <input id="jiurApiKey" type="password" is="emby-input" autocomplete="off" />
+                                <button id="jiurRevealKey" is="emby-button" type="button" class="button-flat minbtn"
+                                        aria-label="Show the key">
+                                    <span>show</span>
+                                </button>
+                            </div>
+                            <div class="fieldDescription">
+                                From Jellystat: Settings, then the API key. One key covers the whole server,
+                                so it reads every user's history; the plugin only ever asks for the signed-in
+                                user's rows. Clear the field to remove it.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurTimeout">Request timeout (seconds)</label>
+                            <input id="jiurTimeout" type="number" is="emby-input" min="2" max="300" step="1" />
+                            <div class="fieldDescription">
+                                Per request. A report pages through history, so a slow Jellystat multiplies
+                                this across requests rather than hitting it once.
+                            </div>
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurAllowUntrustedTls" type="checkbox" is="emby-checkbox" />
+                                <span>Accept TLS certificates that do not validate</span>
+                            </label>
+                            <div class="fieldDescription">
+                                For a self-signed Jellystat on a private network. It disables certificate
+                                checking for this connection only; the better fix is a certificate your
+                                server trusts.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurPageSize">History page size</label>
+                            <input id="jiurPageSize" type="number" is="emby-input" min="10" max="2000" step="10" />
+                            <div class="fieldDescription">
+                                Rows fetched per request while paging. Larger means fewer round trips and more
+                                memory on both sides.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurMaxPages">Maximum pages per report</label>
+                            <input id="jiurMaxPages" type="number" is="emby-input" min="1" max="400" step="1" />
+                            <div class="fieldDescription">
+                                A stop loss. A user with more rows than this looks like fewer hours watched,
+                                and the report says so in its footer.
+                            </div>
+                        </div>
+
+                        <div class="jiurButtons">
+                            <button id="jiurTest" is="emby-button" type="button" class="raised minbtn">
+                                <span>Test connection</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">When the tab appears</h2>
+
+                        <p class="jiurHint">
+                            The tab is released like an episode drop: it appears for everyone between the two
+                            dates below, every year, and disappears again afterwards. The report stays on disk,
+                            so nothing is lost when the window shuts.
+                        </p>
+
+                        <div class="jiurPair">
+                            <div class="selectContainer">
+                                <label class="selectLabel" for="jiurStartMonth">Opens on</label>
+                                <select id="jiurStartMonth" is="emby-select" class="emby-select-withcolor"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="jiurStartDay">Day</label>
+                                <input id="jiurStartDay" type="number" is="emby-input" min="1" max="28" step="1" />
+                            </div>
+                        </div>
+
+                        <div class="jiurPair">
+                            <div class="selectContainer">
+                                <label class="selectLabel" for="jiurEndMonth">Closes on</label>
+                                <select id="jiurEndMonth" is="emby-select" class="emby-select-withcolor"></select>
+                            </div>
+                            <div class="inputContainer">
+                                <label class="inputLabel inputLabelUnfocused" for="jiurEndDay">Day</label>
+                                <input id="jiurEndDay" type="number" is="emby-input" min="1" max="28" step="1" />
+                            </div>
+                        </div>
+
+                        <div class="fieldDescription jiurPairNote">
+                            Days are capped at 28 so a window can never land on a date that some months do not
+                            have. A close date earlier than the open date means the window runs over a new year,
+                            which is what you want for a December-to-January release.
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurAdminsOutside" type="checkbox" is="emby-checkbox" />
+                                <span>Show administrators the tab outside the window</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Lets you check a report before anyone else sees it.
+                            </div>
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurLiveProgress" type="checkbox" is="emby-checkbox" />
+                                <span>Offer the year still in progress as a running total</span>
+                            </label>
+                            <div class="fieldDescription">
+                                When on, the tab shows the current year counting up as soon as the window opens.
+                                When off, numbers only appear once the reviewed year has finished.
+                            </div>
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurBrowseYears" type="checkbox" is="emby-checkbox" />
+                                <span>Let users switch to earlier years they already have</span>
+                            </label>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurYearOverride">Review this year regardless of the calendar</label>
+                            <input id="jiurYearOverride" type="number" is="emby-input" min="0" max="2100" step="1" />
+                            <div class="fieldDescription">
+                                For testing, e.g. 2024. Zero means work out the year from the window, which is
+                                what you want normally.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurTabLabel">Tab label</label>
+                            <input id="jiurTabLabel" type="text" is="emby-input" maxlength="18" />
+                            <div class="fieldDescription">
+                                Appears in the home tab strip next to Movies and TV. Leave empty for "Review".
+                                Long labels push the built-in tabs off screen on a phone.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">What counts</h2>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurIncludeMovies" type="checkbox" is="emby-checkbox" />
+                                <span>Include movies</span>
+                            </label>
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurIncludeShows" type="checkbox" is="emby-checkbox" />
+                                <span>Include TV</span>
+                            </label>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurMinimumPlaySeconds">Shortest play that counts (seconds)</label>
+                            <input id="jiurMinimumPlaySeconds" type="number" is="emby-input" min="0" max="3600" step="5" />
+                            <div class="fieldDescription">
+                                Plays shorter than this are dropped as scrubbing noise. 30 is a good default;
+                                raise it if a household samples a lot of titles.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurTopN">Entries per top list</label>
+                            <input id="jiurTopN" type="number" is="emby-input" min="1" max="20" step="1" />
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurComparePrevious" type="checkbox" is="emby-checkbox" />
+                                <span>Compare against the previous year</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Adds the headline percentage difference. Roughly doubles the rows read per
+                                report, and only the headline number uses it.
+                            </div>
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurIncludeAdmins" type="checkbox" is="emby-checkbox" />
+                                <span>Include administrators in the ranking</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Two effects: administrators are left out of the scheduled pre-build, and out
+                                of the totals every user is ranked against. Their own reports still appear
+                                when they open the tab, built on the spot. Turn this off if you watch far
+                                more than everyone else and the ranking stops meaning anything.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurExcluded">Never show the tab for these users</label>
+                            <input id="jiurExcluded" type="text" is="emby-input" autocomplete="off"
+                                   placeholder="service, family-shared" />
+                            <div class="fieldDescription">
+                                Comma separated Jellyfin user names, matched ignoring case. Shared or service
+                                accounts with no watching of their own usually want to be here.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Time</h2>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurTimeZone">Time zone</label>
+                            <input id="jiurTimeZone" type="text" is="emby-input" list="jiurTimeZoneList" autocomplete="off"
+                                   placeholder="Europe/Berlin" />
+                            <datalist id="jiurTimeZoneList"></datalist>
+                            <div class="fieldDescription">
+                                Decides which calendar day a play belongs to, the hour-of-day chart, and when
+                                the release window opens. Empty follows this server's own time zone. Use an
+                                IANA name; suggestions are from your browser.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurTimestampCorrection">Shift Jellystat timestamps by this many hours</label>
+                            <input id="jiurTimestampCorrection" type="number" is="emby-input" min="-14" max="14" step="1" />
+                            <div class="fieldDescription">
+                                Jellystat stores its inserted-at column without a time zone, so what it wrote
+                                depends on how that container was configured. Leave at 0 when Jellystat keeps
+                                UTC. If late-night watching lands on the next day, or early-morning watching
+                                on the day before, set this to your UTC offset (for example 1 or 2, and negative
+                                behind UTC).
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h2 class="sectionTitle">Building reports</h2>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurCacheMinutes">Keep a built report for (minutes)</label>
+                            <input id="jiurCacheMinutes" type="number" is="emby-input" min="0" max="10080" step="10" />
+                            <div class="fieldDescription">
+                                How fresh a number is when somebody opens the tab. Zero rebuilds on every view,
+                                which is slow for a big library; a few hours is plenty while the year is still
+                                running.
+                            </div>
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="jiurPrebuild" type="checkbox" is="emby-checkbox" />
+                                <span>Build for everyone before the window opens</span>
+                            </label>
+                            <div class="fieldDescription">
+                                Uses the "Year in Review: pre-build reports" scheduled task, which runs hourly
+                                and does nothing outside the lead-up. Without it, the first person to open the
+                                tab on release day waits while their report is built.
+                            </div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="jiurPrebuildLead">Start pre-building this many days early</label>
+                            <input id="jiurPrebuildLead" type="number" is="emby-input" min="0" max="30" step="1" />
+                        </div>
+                    </div>
+
+                    <div class="jiurButtons">
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                    </div>
+
+                    <div id="jiurStatus" class="jiurStatus" role="status" aria-live="polite"></div>
+                </form>
+
+                <div class="verticalSection jiurMaintenance">
+                    <h2 class="sectionTitle">Now</h2>
+                    <p class="jiurHint">
+                        Neither button changes the settings above. Rebuilding reads every user's history again
+                        and can take minutes on a large library; leave this page open while it runs.
+                    </p>
+                    <div class="jiurButtons">
+                        <button id="jiurRebuild" is="emby-button" type="button" class="raised minbtn">
+                            <span>Rebuild reports for everyone</span>
+                        </button>
+                        <button id="jiurClear" is="emby-button" type="button" class="outline minbtn">
+                            <span>Clear cached reports</span>
+                        </button>
+                    </div>
+                    <div id="jiurMaintenanceStatus" class="jiurStatus" role="status" aria-live="polite"></div>
+                </div>
+
+                <style>
+                    .jiurButtons {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: .6em;
+                        margin: 1em 0;
+                    }
+
+                    .jiurPair {
+                        display: flex;
+                        gap: .75em;
+                        align-items: flex-end;
+                    }
+
+                    .jiurPair .inputContainer {
+                        max-width: 7em;
+                    }
+
+                    .jiurPairNote {
+                        margin: -.5em 0 1.25em;
+                    }
+
+                    .jiurKeyRow {
+                        display: flex;
+                        align-items: center;
+                        gap: .5em;
+                    }
+
+                    .jiurKeyRow input {
+                        flex: 1 1 auto;
+                    }
+
+                    .jiurStatus {
+                        min-height: 1.4em;
+                        margin: .5em 0 1.5em;
+                        white-space: pre-wrap;
+                    }
+
+                    .jiurStatus.isBad {
+                        color: var(--paperListHighlightColor, #ff7043);
+                    }
+
+                    .jiurHint {
+                        opacity: .8;
+                    }
+                </style>
+
+                <script type="text/javascript">
+                    (function () {
+                        'use strict';
+
+                        var PAGE = 'yearInReviewConfigPage';
+                        var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+                            'July', 'August', 'September', 'October', 'November', 'December'];
+
+                        // The whole settings object as it was read, so saving sends back any field this
+                        // form does not show instead of silently storing its default.
+                        var config = null;
+
+                        function field(id) {
+                            return document.getElementById(id);
+                        }
+
+                        function say(id, message, bad) {
+                            var node = field(id);
+                            node.textContent = message || '';
+                            node.classList.toggle('isBad', !!bad);
+                        }
+
+                        /** Pulls a readable sentence out of whatever the server rejected with. */
+                        function failure(err) {
+                            if (err && typeof err.json === 'function') {
+                                return err.json()
+                                    .then(function (body) {
+                                        return (body && body.message) || ('The server answered ' + err.status + '.');
+                                    })
+                                    .catch(function () {
+                                        return 'The server answered ' + err.status + '.';
+                                    });
+                            }
+                            return Promise.resolve((err && err.message) || 'Could not reach the plugin.');
+                        }
+
+                        function get(path) {
+                            return ApiClient.fetch({
+                                url: ApiClient.getUrl(path),
+                                type: 'GET',
+                                dataType: 'json'
+                            });
+                        }
+
+                        function post(path) {
+                            return ApiClient.fetch({
+                                url: ApiClient.getUrl(path),
+                                type: 'POST',
+                                data: '{}',
+                                contentType: 'application/json',
+                                dataType: 'json'
+                            });
+                        }
+
+                        function fillMonths() {
+                            ['jiurStartMonth', 'jiurEndMonth'].forEach(function (id) {
+                                var select = field(id);
+                                if (select.options.length) {
+                                    return;
+                                }
+                                for (var i = 0; i < MONTHS.length; i++) {
+                                    var option = document.createElement('option');
+                                    option.value = String(i + 1);
+                                    option.textContent = MONTHS[i];
+                                    select.appendChild(option);
+                                }
+                            });
+                        }
+
+                        function pickMonth(id, value) {
+                            var select = field(id);
+                            select.value = String(Math.min(12, Math.max(1, value || 1)));
+                        }
+
+                        function fillTimeZoneSuggestions() {
+                            if (typeof Intl === 'undefined' || typeof Intl.supportedValuesOf !== 'function') {
+                                return;
+                            }
+                            var list = field('jiurTimeZoneList');
+                            try {
+                                Intl.supportedValuesOf('timeZone').forEach(function (zone) {
+                                    var option = document.createElement('option');
+                                    option.value = zone;
+                                    list.appendChild(option);
+                                });
+                            } catch (err) {
+                                // No suggestions is not a problem; the field still accepts a typed name.
+                            }
+                        }
+
+                        function text(id) {
+                            return field(id).value.trim();
+                        }
+
+                        function wholeNumber(id, fallback) {
+                            var parsed = parseInt(field(id).value, 10);
+                            return isNaN(parsed) ? fallback : parsed;
+                        }
+
+                        function show(cfg) {
+                            config = cfg;
+
+                            field('jiurUrl').value = cfg.jellystatUrl || '';
+                            field('jiurApiKey').value = cfg.jellystatApiKey || '';
+                            field('jiurTimeout').value = cfg.requestTimeoutSeconds;
+                            field('jiurAllowUntrustedTls').checked = !!cfg.allowUntrustedTls;
+                            field('jiurPageSize').value = cfg.jellystatPageSize;
+                            field('jiurMaxPages').value = cfg.maxHistoryPages;
+
+                            field('jiurEnabled').checked = cfg.enabled !== false;
+                            pickMonth('jiurStartMonth', cfg.releaseStartMonth);
+                            field('jiurStartDay').value = cfg.releaseStartDay;
+                            pickMonth('jiurEndMonth', cfg.releaseEndMonth);
+                            field('jiurEndDay').value = cfg.releaseEndDay;
+                            field('jiurAdminsOutside').checked = !!cfg.showToAdministratorsOutsideWindow;
+                            field('jiurLiveProgress').checked = !!cfg.showLiveProgressBeforeWindowEnd;
+                            field('jiurBrowseYears').checked = !!cfg.allowBrowsingPreviousYears;
+                            field('jiurYearOverride').value = cfg.reportYearOverride || 0;
+                            field('jiurTabLabel').value = cfg.tabLabel || '';
+
+                            field('jiurIncludeMovies').checked = !!cfg.includeMovies;
+                            field('jiurIncludeShows').checked = !!cfg.includeShows;
+                            field('jiurMinimumPlaySeconds').value = cfg.minimumPlaySeconds;
+                            field('jiurTopN').value = cfg.topN;
+                            field('jiurComparePrevious').checked = !!cfg.compareWithPreviousYear;
+                            field('jiurIncludeAdmins').checked = !!cfg.includeAdministrators;
+                            field('jiurExcluded').value = cfg.excludedUserNames || '';
+
+                            field('jiurTimeZone').value = cfg.timeZoneId || '';
+                            field('jiurTimestampCorrection').value = cfg.timestampCorrectionHours || 0;
+
+                            field('jiurCacheMinutes').value = cfg.reportCacheMinutes;
+                            field('jiurPrebuild').checked = !!cfg.prebuildBeforeRelease;
+                            field('jiurPrebuildLead').value = cfg.prebuildLeadDays;
+                        }
+
+                        function collect() {
+                            // Copy over the read config rather than building from scratch, so a field
+                            // added to the settings class later survives an edit made before this page
+                            // knows about it.
+                            var next = Object.assign({}, config);
+
+                            next.enabled = field('jiurEnabled').checked;
+                            next.jellystatUrl = text('jiurUrl');
+                            next.jellystatApiKey = field('jiurApiKey').value.trim();
+                            next.requestTimeoutSeconds = wholeNumber('jiurTimeout', 20);
+                            next.allowUntrustedTls = field('jiurAllowUntrustedTls').checked;
+                            next.jellystatPageSize = wholeNumber('jiurPageSize', 500);
+                            next.maxHistoryPages = wholeNumber('jiurMaxPages', 80);
+
+                            next.releaseStartMonth = parseInt(field('jiurStartMonth').value, 10) || 12;
+                            next.releaseStartDay = wholeNumber('jiurStartDay', 26);
+                            next.releaseEndMonth = parseInt(field('jiurEndMonth').value, 10) || 1;
+                            next.releaseEndDay = wholeNumber('jiurEndDay', 31);
+                            next.showToAdministratorsOutsideWindow = field('jiurAdminsOutside').checked;
+                            next.showLiveProgressBeforeWindowEnd = field('jiurLiveProgress').checked;
+                            next.allowBrowsingPreviousYears = field('jiurBrowseYears').checked;
+                            next.reportYearOverride = wholeNumber('jiurYearOverride', 0);
+                            next.tabLabel = text('jiurTabLabel');
+
+                            next.includeMovies = field('jiurIncludeMovies').checked;
+                            next.includeShows = field('jiurIncludeShows').checked;
+                            next.minimumPlaySeconds = wholeNumber('jiurMinimumPlaySeconds', 30);
+                            next.topN = wholeNumber('jiurTopN', 5);
+                            next.compareWithPreviousYear = field('jiurComparePrevious').checked;
+                            next.includeAdministrators = field('jiurIncludeAdmins').checked;
+                            next.excludedUserNames = text('jiurExcluded');
+
+                            next.timeZoneId = text('jiurTimeZone');
+                            next.timestampCorrectionHours = wholeNumber('jiurTimestampCorrection', 0);
+
+                            next.reportCacheMinutes = wholeNumber('jiurCacheMinutes', 180);
+                            next.prebuildBeforeRelease = field('jiurPrebuild').checked;
+                            next.prebuildLeadDays = wholeNumber('jiurPrebuildLead', 3);
+
+                            return next;
+                        }
+
+                        function bind() {
+                            field('jiurRevealKey').addEventListener('click', function () {
+                                var input = field('jiurApiKey');
+                                var revealing = input.type === 'password';
+                                input.type = revealing ? 'text' : 'password';
+                                this.querySelector('span').textContent = revealing ? 'hide' : 'show';
+                            });
+
+                            field('jiurTest').addEventListener('click', function () {
+                                var button = this;
+                                button.disabled = true;
+                                say('jiurStatus', 'Asking Jellystat for a page of history...');
+                                post('YearInReview/Admin/TestConnection').then(function (result) {
+                                    say('jiurStatus', result.ok
+                                        ? 'Jellystat answered in ' + result.latencyMs + ' ms.'
+                                        : (result.message || 'Jellystat did not answer.'), !result.ok);
+                                }).catch(function (err) {
+                                    return failure(err).then(function (message) {
+                                        say('jiurStatus', message, true);
+                                    });
+                                }).then(function () {
+                                    button.disabled = false;
+                                });
+                            });
+
+                            field('jiurRebuild').addEventListener('click', function () {
+                                var button = this;
+                                button.disabled = true;
+                                say('jiurMaintenanceStatus', 'Rebuilding every user...');
+                                post('YearInReview/Admin/Rebuild').then(function (result) {
+                                    var message = 'Built reports for ' + result.built + ' user(s).';
+                                    if (result.failures) {
+                                        message += ' ' + result.failures + ' failed; the server log has the reason.';
+                                    }
+                                    say('jiurMaintenanceStatus', message, !!result.failures);
+                                }).catch(function (err) {
+                                    return failure(err).then(function (message) {
+                                        say('jiurMaintenanceStatus', message, true);
+                                    });
+                                }).then(function () {
+                                    button.disabled = false;
+                                });
+                            });
+
+                            field('jiurClear').addEventListener('click', function () {
+                                var button = this;
+                                button.disabled = true;
+                                post('YearInReview/Admin/ClearCache').then(function () {
+                                    say('jiurMaintenanceStatus', 'Cached reports deleted. Each user rebuilds next time they open the tab.');
+                                }).catch(function (err) {
+                                    return failure(err).then(function (message) {
+                                        say('jiurMaintenanceStatus', message, true);
+                                    });
+                                }).then(function () {
+                                    button.disabled = false;
+                                });
+                            });
+
+                            field('yearInReviewConfigForm').addEventListener('submit', function (event) {
+                                event.preventDefault();
+
+                                var settings = collect();
+                                if (!settings.jellystatUrl || !settings.jellystatApiKey) {
+                                    say('jiurStatus', 'Without both a Jellystat URL and an API key there is nothing to read. '
+                                        + 'Save anyway and the tab stays hidden until they are set.', true);
+                                }
+
+                                say('jiurStatus', 'Saving...');
+                                ApiClient.fetch({
+                                    url: ApiClient.getUrl('YearInReview/Admin/Configuration'),
+                                    type: 'POST',
+                                    data: JSON.stringify(settings),
+                                    contentType: 'application/json',
+                                    dataType: 'json'
+                                }).then(function (stored) {
+                                    show(stored);
+                                    say('jiurStatus', 'Saved. Cached reports were cleared, so the next time the tab opens it '
+                                        + 'rebuilds from Jellystat with these settings.');
+                                }).catch(function (err) {
+                                    return failure(err).then(function (message) {
+                                        say('jiurStatus', message, true);
+                                    });
+                                });
+                            });
+                        }
+
+                        // "pageshow" is what jellyfin-web's viewManager fires once this markup is in the
+                        // document and its custom elements are upgraded. Using document events with an id
+                        // guard keeps the page idempotent: it can be opened again in the same session.
+                        document.getElementById(PAGE).addEventListener('pageshow', function () {
+                            if (!field('jiurTimeZoneList').childNodes.length) {
+                                fillTimeZoneSuggestions();
+                                fillMonths();
+                                bind();
+                            }
+
+                            say('jiurStatus', '');
+                            say('jiurMaintenanceStatus', '');
+
+                            get('YearInReview/Admin/Configuration').then(function (cfg) {
+                                show(cfg);
+                            }).catch(function (err) {
+                                return failure(err).then(function (message) {
+                                    say('jiurStatus', 'Could not read the settings: ' + message, true);
+                                });
+                            });
+                        });
+                    })();
+                </script>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

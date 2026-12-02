@@ -1,0 +1,465 @@
+/*
+ * Jellyfin Year in Review - home tab styles.
+ *
+ * The panel itself is the client's own .tabContent.pageTabContent, so visibility, page padding and
+ * the safe-area insets under the header come from jellyfin-web. Only the inside is styled here, and
+ * colours follow the active Jellyfin theme where a variable exists, so a light theme stays legible.
+ */
+
+.wrInner {
+    max-width: 64rem;
+    margin: 0 auto;
+    padding: 0 1.25em 4em;
+    line-height: 1.45;
+}
+
+.wrInner * {
+    box-sizing: border-box;
+}
+
+/* ------------------------------------------------------------------ header and states ---- */
+
+.wrHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1em;
+    flex-wrap: wrap;
+    padding-top: .5em;
+}
+
+.wrHeading {
+    margin: 0;
+    font-size: 1.5em;
+    font-weight: 600;
+    outline: none;
+}
+
+.wrSelect {
+    background: var(--buttonBackground, rgba(255, 255, 255, .08));
+    color: inherit;
+    border: 1px solid var(--borderColor, rgba(255, 255, 255, .16));
+    border-radius: .4em;
+    padding: .5em .75em;
+    font: inherit;
+}
+
+.wrNotice {
+    padding: 3em 1em;
+    text-align: center;
+    opacity: .85;
+}
+
+.wrLockedTitle {
+    font-size: 1.35em;
+    font-weight: 600;
+    margin-bottom: .4em;
+}
+
+.wrLockedBody {
+    opacity: .8;
+}
+
+/* ------------------------------------------------------------------------- hero ---- */
+
+.wrHero {
+    margin: 1.25em 0 1.5em;
+    padding: 1.75em 1.5em;
+    border-radius: .9em;
+    background:
+        radial-gradient(120% 160% at 0% 0%, var(--themeAccentColor, #aa5cc3) 0%, rgba(0, 0, 0, 0) 55%),
+        radial-gradient(120% 160% at 100% 100%, var(--themeDarkAccentColor, #00a4dc) 0%, rgba(0, 0, 0, 0) 60%),
+        var(--paperBackground, rgba(255, 255, 255, .05));
+    color: #fff;
+}
+
+.wrHeroNumber {
+    font-size: clamp(2.5em, 9vw, 4.5em);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -.02em;
+}
+
+.wrHeroLabel {
+    font-size: 1.05em;
+    opacity: .9;
+    margin-top: .2em;
+}
+
+.wrHeroBits,
+.wrRank,
+.wrDelta {
+    margin-top: .55em;
+    font-size: .95em;
+    opacity: .88;
+}
+
+/* ------------------------------------------------------------------------ tiles ---- */
+
+.wrTiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr));
+    gap: .75em;
+    margin-bottom: 1.75em;
+}
+
+.wrTile {
+    padding: 1em;
+    border-radius: .7em;
+    background: var(--cardBackground, rgba(255, 255, 255, .06));
+    border: 1px solid var(--borderColor, rgba(255, 255, 255, .08));
+}
+
+.wrTileValue {
+    font-size: 1.6em;
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+.wrTileCaption {
+    font-size: .82em;
+    opacity: .7;
+    margin-top: .25em;
+}
+
+/* ------------------------------------------------------------------- section frame ---- */
+
+.wrSection {
+    margin-bottom: 2.25em;
+}
+
+.wrSectionTitle {
+    font-size: 1.1em;
+    font-weight: 600;
+    margin: 0 0 .8em;
+    opacity: .92;
+}
+
+/* ---------------------------------------------------------------- movies against tv ---- */
+
+.wrSplit {
+    display: flex;
+    height: 2.6em;
+    border-radius: .6em;
+    overflow: hidden;
+    font-size: .85em;
+    font-weight: 600;
+}
+
+.wrSplitMovies,
+.wrSplitShows {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    min-width: 4.5em;
+    white-space: nowrap;
+}
+
+.wrSplitMovies {
+    background: var(--themeAccentColor, #aa5cc3);
+}
+
+.wrSplitShows {
+    background: var(--themeDarkAccentColor, #00a4dc);
+}
+
+/* ------------------------------------------------------------------------ cards ---- */
+
+.wrCards {
+    display: grid;
+    gap: .9em;
+}
+
+.wrCardsPosters {
+    grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr));
+}
+
+.wrCardsText {
+    grid-template-columns: repeat(auto-fit, minmax(13em, 1fr));
+}
+
+.wrCard {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+    border-radius: .6em;
+    overflow: hidden;
+    background: var(--cardBackground, rgba(255, 255, 255, .05));
+    border: 1px solid var(--borderColor, rgba(255, 255, 255, .07));
+    transition: transform .16s ease-out;
+}
+
+.wrCard:hover,
+.wrCard:focus-visible {
+    transform: translateY(-.15em);
+}
+
+.wrPoster {
+    position: relative;
+    aspect-ratio: 2 / 3;
+    background: var(--paperBackground, rgba(255, 255, 255, .05));
+}
+
+.wrPosterImg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.wrPoster.wrNoPoster::after {
+    content: "?";
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2em;
+    opacity: .3;
+}
+
+.wrCardRank {
+    position: absolute;
+    top: .35em;
+    left: .45em;
+    padding: 0 .35em;
+    border-radius: .3em;
+    background: rgba(0, 0, 0, .65);
+    color: #fff;
+    font-size: .8em;
+    font-weight: 700;
+}
+
+.wrCardMeta {
+    padding: .6em .7em .75em;
+}
+
+.wrCardName {
+    font-size: .92em;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wrCardSub {
+    font-size: .8em;
+    opacity: .7;
+    margin-top: .2em;
+}
+
+.wrCardGenres {
+    font-size: .78em;
+    opacity: .55;
+    margin-top: .15em;
+}
+
+.wrTextCard {
+    padding: 1em;
+    border-radius: .7em;
+    background: var(--cardBackground, rgba(255, 255, 255, .05));
+    border: 1px solid var(--borderColor, rgba(255, 255, 255, .07));
+}
+
+.wrTextCardLabel {
+    font-size: .78em;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    opacity: .6;
+}
+
+.wrTextCardName {
+    font-size: 1.05em;
+    font-weight: 600;
+    margin: .25em 0;
+}
+
+.wrTextCardMeta {
+    font-size: .85em;
+    opacity: .7;
+}
+
+/* --------------------------------------------------------------------- genre bars ---- */
+
+.wrBars {
+    display: flex;
+    flex-direction: column;
+    gap: .45em;
+}
+
+.wrBarRow {
+    display: grid;
+    grid-template-columns: 8.5em 1fr 4.5em;
+    align-items: center;
+    gap: .7em;
+    font-size: .88em;
+}
+
+.wrBarLabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: .85;
+}
+
+.wrBarTrack {
+    height: .7em;
+    border-radius: 1em;
+    background: var(--paperBackground, rgba(255, 255, 255, .07));
+    overflow: hidden;
+}
+
+.wrBarFill {
+    height: 100%;
+    border-radius: 1em;
+    background: linear-gradient(90deg, var(--themeDarkAccentColor, #00a4dc), var(--themeAccentColor, #aa5cc3));
+}
+
+.wrBarValue {
+    text-align: right;
+    opacity: .7;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------- column charts ---- */
+
+.wrTwoColumns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16em, 1fr));
+    gap: 1.25em;
+}
+
+.wrColumnsTitle,
+.wrNamed {
+    font-size: .85em;
+}
+
+.wrColumnsTitle {
+    opacity: .6;
+    margin-bottom: .5em;
+}
+
+.wrColumnsPlot {
+    display: flex;
+    align-items: flex-end;
+    gap: .3em;
+    height: 7.5em;
+}
+
+.wrColumn {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    height: 100%;
+    min-width: 0;
+}
+
+.wrColumnBar {
+    border-radius: .25em .25em 0 0;
+    background: var(--themeDarkAccentColor, #00a4dc);
+    opacity: .85;
+}
+
+.wrColumnTick {
+    font-size: .68em;
+    text-align: center;
+    opacity: .55;
+    height: 1.4em;
+    line-height: 1.4em;
+}
+
+.wrColumnTickHour.wrColumnTick {
+    overflow: visible;
+    white-space: nowrap;
+}
+
+/* ------------------------------------------------------------- apps and devices ---- */
+
+.wrNamedRow {
+    display: flex;
+    justify-content: space-between;
+    gap: 1em;
+    padding: .4em 0;
+    font-size: .88em;
+    border-bottom: 1px solid var(--borderColor, rgba(255, 255, 255, .07));
+}
+
+.wrNamedName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wrNamedValue {
+    opacity: .7;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ----------------------------------------------------------------------- footer ---- */
+
+.wrFooter {
+    margin-top: 2em;
+    padding-top: 1em;
+    border-top: 1px solid var(--borderColor, rgba(255, 255, 255, .1));
+    font-size: .82em;
+    opacity: .75;
+}
+
+.wrFooterLine {
+    margin-bottom: .3em;
+}
+
+.wrFooterWarn {
+    margin-top: .5em;
+    color: var(--warnColor, #ffb300);
+}
+
+.wrTools {
+    margin-top: 1em;
+}
+
+.wrTools summary {
+    cursor: pointer;
+    opacity: .85;
+}
+
+.wrToolsRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5em;
+    margin-top: .7em;
+}
+
+.wrToolButton {
+    background: var(--buttonBackground, rgba(255, 255, 255, .1));
+    color: inherit;
+    border: 1px solid var(--borderColor, rgba(255, 255, 255, .16));
+    border-radius: .4em;
+    padding: .5em .8em;
+    font: inherit;
+    cursor: pointer;
+}
+
+.wrToolButton:disabled {
+    opacity: .5;
+    cursor: progress;
+}
+
+.wrToolsStatus {
+    margin-top: .6em;
+    min-height: 1.2em;
+}
+
+/* --------------------------------------------------------------------- narrow and tv ---- */
+
+@media all and (max-width: 40em) {
+    .wrBarRow {
+        grid-template-columns: 6em 1fr 3.8em;
+    }
+
+    .wrHero {
+        padding: 1.25em 1em;
+    }
+}

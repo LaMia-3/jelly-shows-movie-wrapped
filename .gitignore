@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+*.user
+.vs/
+.idea/
+.DS_Store
+.cfgcheck.js
+
+tools/smoke/.run/
