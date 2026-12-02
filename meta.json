@@ -1,7 +1,7 @@
 {
     "name": "Year in Review",
     "guid": "4d8b0b04-9e5c-477d-ae86-3c11ba93e217",
-    "version": "0.1.0.0",
+    "version": "0.1.0.1",
     "targetAbi": "12.4.0.0",
     "framework": "net10.0",
     "overview": "A Spotify-Wrapped-style year in review for each user, from your own Jellystat.",
