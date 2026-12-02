@@ -13,7 +13,7 @@
     "timestamp": "2026-01-01T00:00:00Z",
     "changelog": "First release.",
     "url": "https://example.invalid/jelly-shows-movie-wrapped",
-    "versions": "https://example.invalid/jelly-shows-movie-wrapped/repo.json",
+    "versions": "https://example.invalid/jelly-shows-movie-wrapped/manifest.json",
     "checksum": null,
     "metaUrl": null,
     "defaultChecksum": null
