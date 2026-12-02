@@ -19,6 +19,10 @@ env:
   NAME_PRETTY: Year in Review
   DOTNET_NOLOGO: "true"
 
+# action.yml in the repository root is the manifest manager that ships with the Jellyfin plugin template.
+# This workflow does not use it: it publishes to gh-pages by branch push and its inputs default to the
+# template author's repository.
+#
 # Two tags pushed together would otherwise deploy the catalog twice at once.
 concurrency:
   group: catalog-${{ github.ref }}

@@ -76,9 +76,8 @@ this repository the address is whatever the CI job publishes to GitHub Pages:
 https://REPLACE-ME/manifest.json      # <owner>.github.io/<repo>/manifest.json once the Pages site exists
 ```
 
-It does not exist yet, because the repository has not been pushed and no tag has been cut. See
-[Publishing](#publishing) - it is one `git tag` away - and use option B until then. This plugin is
-deliberately not submitted to the official Jellyfin catalog.
+It does not exist yet, because the repository has not been pushed and no tag has been cut; cutting one is
+all that is missing. Use option B until then.
 
 To add it:
 
@@ -248,74 +247,14 @@ tab. `tools/apiprobe` is there to answer "does this still exist in 12.5" without
 
 ### CI
 
-`.github/workflows/build.yaml` is build, release and catalog; [Publishing](#publishing) explains what each
-job does and what a tag means.
+`.github/workflows/build.yaml` builds the package on every push, attaches it to the release on a tag, and
+publishes the catalog - `manifest.json` plus the zip it points at - to GitHub Pages. Pages has to be enabled
+with its source set to **GitHub Actions** first, in the repository's settings; CI cannot check that for you.
+The version and the changelog the catalog advertises both come from the tag, so cut an annotated one:
 
-### Publishing
-
-One tagged push publishes everything. `.github/workflows/build.yaml` has three jobs: **build** (compile,
-package, artifact on every push), **release** (attach the zip to the tag's release), and **catalog** (build
-the `manifest.json` Jellyfin polls, put the zip beside it, and deploy both to GitHub Pages).
-
-Setup, once per repository:
-
-1. Fill in the identity fields in `meta.json`: `owner`, `ownerUrl`, `url`. `guid` is the plugin's identity -
-   change it later and every existing install has to be removed and re-added. `versions` is a leftover from
-   the old one-file-per-plugin format; the address that matters is the catalog you paste into Jellyfin.
-2. Settings → **Pages** → Build and deployment → Source: **GitHub Actions**. CI cannot check this for you;
-   the deploy step fails with a message about Pages not being enabled if you skip it.
-3. If the Pages site is not the plain project site - custom domain, or a site that is not named after the
-   repository - set the repository variable `PAGES_URL` to the base URL. Otherwise it is derived as
-   `https://<owner>.github.io/<repo>`.
-4. Tag and push: `git tag -a v0.1.0.0 -m "First release" && git push --follow-tags`.
-
-What the tag means, because the number has to agree in three places:
-
-- The tag is the version. `v0.1.0.0` becomes the assembly version and is stamped into the `meta.json`
-  **inside the zip**, which is the copy the catalog reads - a zip that still says the old number gets
-  advertised as the old number. `tools/stamp-meta.sh` does the stamping.
-- The tag's subject line becomes the `changelog` a user reads in the dashboard. Annotated tags only;
-  a lightweight tag falls back to "Release <version>.". jprm refuses to build a catalog at all when
-  `changelog` is missing from `meta.json`, so keep the key in the repository file.
-- The catalog job then runs `tools/check-catalog.py`, which fails the build if the manifest advertises a
-  version that was not built, points `sourceUrl` at a file that is not in the site, has a checksum that is
-  not the MD5 of the package it will serve, or carries an `imageUrl` ending in `/None` (what `"image": null`
-  in `meta.json` turns into). jprm has no validate command, so this is the gate.
-- The run summary prints the address to paste into Jellyfin, and the Pages site itself has a landing page
-  saying the same thing.
-
-The catalog is generated with `jprm` (pinned to 1.1.0, the version verified here - its manifest schema has
-changed between minor versions, so a bump is a deliberate act). Its entry for this plugin looks like:
-
-```json
-{
-  "guid": "4d8b0b04-9e5c-477d-ae86-3c11ba93e217",
-  "name": "Year in Review",
-  "versions": [{
-    "version": "0.1.0.0",
-    "changelog": "First release",
-    "targetAbi": "12.4.0.0",
-    "sourceUrl": "https://<pages>/year-in-review/year-in-review_0.1.0.0.zip",
-    "checksum": "<md5 of the zip>",
-    "timestamp": "2026-12-02T19:11:02Z"
-  }]
-}
+```bash
+git tag -a v0.1.0.0 -m "First release" && git push --follow-tags
 ```
-
-`checksum` is an MD5 because that is what Jellyfin compares after downloading; `sha256sum` is printed in CI
-for humans only. The zip in the release and the zip the catalog points at are the same bytes - jprm copies
-the package into the site directory and writes that path into `sourceUrl`, so the two cannot drift apart.
-
-The whole path was checked against a stock Jellyfin 12.4 with the catalog served on a private network:
-`GET /Packages?context=plugin` listed `Year in Review 0.1.0.0` from the manifest, `POST
-/Packages/Installed/Year%20in%20Review` downloaded it and passed the checksum, a restart logged
-`Loaded plugin: Year in Review 0.1.0.0`, and `/YearInReview/Status` answered. Adding the repository
-yourself against a real Pages URL is the only part that cannot be tested locally.
-
-`action.yml` in the root is the manifest manager that ships with the Jellyfin plugin template. CI here does
-not use it (it publishes to `gh-pages` via a branch push and its defaults point at LizardByte's repository);
-it is left in place in case you prefer it, in which case set `gh_pages_url`, `repository`, `committer_name`
-and `committer_email`.
 
 ## License
 
