@@ -37,17 +37,12 @@ jobs:
       zip: ${{ steps.package.outputs.zip }}
       changelog: ${{ steps.changelog.outputs.value }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          # The changelog a user reads is the annotated tag's own message, but a default checkout of a
-          # tag fetches the commit it points at rather than the tag object, so %(contents:subject)
-          # quietly resolves to the commit message and every release advertises the wrong notes.
-          fetch-tags: true
+      - uses: actions/checkout@v7
 
       # manifest.json is a committed file, so a hand-edit can break it in a way that only ever shows up
       # as an empty plugin list on somebody else's server. Every push checks its shape; the URLs are
       # only checked in the release job, where the asset being described has just been uploaded.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -58,7 +53,7 @@ jobs:
 
       # Jellyfin 12 plugins are net10.0. Keep this, JellyfinVersion in Directory.Build.props,
       # framework in meta.json and targetAbi in meta.json in step with each other.
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
@@ -89,17 +84,29 @@ jobs:
           echo "value=$version" >> "$GITHUB_OUTPUT"
           echo "Building version $version"
 
-      # The tag's subject line becomes the changelog a user sees in the dashboard. Annotated tags only;
-      # a lightweight tag falls back to a plain sentence, said out loud rather than silently.
+      # The changelog a user reads in the dashboard is the annotated tag's own message. A checkout of a
+      # tag event has the commit the tag points at and refs/tags/<tag> resolves to that commit, so
+      # %(contents:subject) quietly yields the commit message instead - which is how v0.1.0.0 ended up
+      # advertising "Fix the Pages host..." as its release notes. Asking checkout for tags is not the
+      # answer either: fetch-tags: true makes checkout itself fail on a tag push ("Cannot fetch both
+      # <sha> and refs/tags/<tag> to refs/tags/<tag>"). So fetch the tag object here, and check that it
+      # really is a tag object: a lightweight tag would otherwise pass its commit subject off as release
+      # notes, and a wrong changelog is worse than a plain one that says "Release 0.1.0.1.".
       - name: Resolve changelog
         id: changelog
         env:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ steps.version.outputs.value }}
         run: |
-          text=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$TAG" 2>/dev/null | head -1)
+          text=""
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            git fetch --no-tags --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG" >/dev/null 2>&1 || true
+            if [[ "$(git cat-file -t "refs/tags/$TAG" 2>/dev/null)" == tag ]]; then
+              text=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$TAG" | head -1)
+            fi
+          fi
           if [[ -z "$text" ]]; then
-            echo "No tag message for $TAG - a lightweight tag? The changelog will read 'Release $VERSION.'"
+            echo "No annotated tag message for $TAG; the changelog will read 'Release $VERSION.'"
           fi
           echo "value=$text" >> "$GITHUB_OUTPUT"
 
@@ -129,7 +136,7 @@ jobs:
           ls -l dist
 
       - name: Upload package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: package
           path: dist/${{ env.NAME }}_${{ steps.version.outputs.value }}.zip
@@ -142,11 +149,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: package
           path: dist
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/${{ env.NAME }}_${{ needs.build.outputs.version }}.zip
           generate_release_notes: true
@@ -177,16 +184,16 @@ jobs:
       # was cut, and appending to that copy then pushing would delete whatever another release added in
       # the meantime. Nothing else here depends on the checkout: the bytes come from the artifact, the
       # version and changelog come from the tag.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: package
           path: dist
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
