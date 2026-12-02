@@ -340,6 +340,5 @@ own risk: it touches your media server and reads everyone's watch history, so re
 install it, keep an eye on it the first time, and don't blame me if it costs you an evening. There is no
 warranty, of the implied or express kind, and no promise of support or of future updates.
 
-**Because it was made with AI, I am not advertising it.** You will not find it in the official Jellyfin
-plugin catalog, I am not posting it around, and I am not asking anyone to install it. If you found it and it
-helps, good - the code is here, GPL and all.
+**Because it was made with AI, I am not advertising it.** I am not posting it around, and I am not asking
+anyone to install it. If you found it and it helps, good - the code is here and available for you to change.
