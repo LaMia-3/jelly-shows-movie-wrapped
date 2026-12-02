@@ -202,30 +202,6 @@ from a form field - but a leaked key is a whole-server problem, not a single-acc
   in the admin panel as a side effect of viewing a report.
 - Nothing is sent anywhere except your Jellystat and your Jellyfin. No analytics, no external requests.
 
-## Troubleshooting
-
-| Symptom | Check |
-| --- | --- |
-| No tab at all | `GET /YearInReview/Status` and read `reason`. Usual causes: plugin off, Jellystat URL or key empty, outside the window, user excluded. |
-| Tab appears, report never arrives | Press **Test connection**. A `401`/`403` from Jellystat means the API key is wrong; a refused connection means the URL is one Jellyfin cannot reach. |
-| Hours look too small | Either the shortest-play threshold is high, or the report hit the page cap and says so in its footer, or Jellystat has no history that far back. |
-| Everything is on the wrong day | Set the shift above, and check the time zone field. |
-| Posters missing | Items were removed from the library, or the report was built while Jellyfin could not resolve those ids. Rebuild. |
-| Only titles, no genres | Genres come from the library. If an item cannot be resolved, its time still counts, unnamed. |
-| Ranking looks wrong | Rankings are built from cached reports. Rebuild all, then compare again. |
-| Works on the server, 404 behind a proxy | The plugin builds its asset URLs absolute, with the path base it was given. Check that your proxy forwards the path base (`X-Forwarded-Prefix` or a configured `BaseUrl`). |
-
-From a terminal, with an administrator's token:
-
-```bash
-curl -H "Authorization: MediaBrowser Token=<token>" \
-     http://localhost:8096/YearInReview/Status
-curl -H "Authorization: MediaBrowser Token=<token>" \
-     -X POST http://localhost:8096/YearInReview/Admin/TestConnection
-curl -H "Authorization: MediaBrowser Token=<token>" \
-     -X POST "http://localhost:8096/YearInReview/Admin/Rebuild?year=2026"
-```
-
 ## Development
 
 ```text
