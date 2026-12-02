@@ -258,10 +258,7 @@ git tag -a v0.1.0.0 -m "First release" && git push --follow-tags
 
 ## License
 
-GPL-3.0-only, matching Jellyfin itself. See `LICENSE`.
-
-Written from scratch for this server. It shares an idea with other "wrapped" plugins, and the Jellyfin
-plugin template's CI files, and nothing else.
+GPL-3.0
 
 ## About this code
 
