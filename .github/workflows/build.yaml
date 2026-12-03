@@ -63,6 +63,10 @@ jobs:
           for f in "$PROJECT"/Client/*.js; do
             node --check "$f" || { echo "::error::$f does not parse"; exit 1; }
           done
+          # The settings page holds its script inline, so it is not a *.js file and the loop above walks
+          # straight past it. Same failure, same silence: the page serves 200, paints its form, and every
+          # button on it is dead.
+          python tools/check-inline-scripts.py "$PROJECT"/Configuration/configPage.html
 
       # manifest.json is a committed file, so a hand-edit can break it in a way that only ever shows up
       # as an empty plugin list on somebody else's server. Every push checks its shape; the URLs are

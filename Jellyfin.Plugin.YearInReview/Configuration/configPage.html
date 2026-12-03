@@ -122,6 +122,12 @@
                             so nothing is lost when the window shuts.
                         </p>
 
+                        <!-- The live answer, from the same code the front end asks. An administrator with no
+                             tab in the header used to have to guess between the calendar, development mode and
+                             the exclusion list, or open a console and call Status by hand; the plugin had been
+                             computing the sentence the whole time and only ever said it to the client. -->
+                        <div id="jiurVisibility" class="jiurStatus" role="status" aria-live="polite"></div>
+
                         <div class="jiurPair">
                             <div class="selectContainer">
                                 <label class="selectLabel" for="jiurStartMonth">Opens on</label>
@@ -552,6 +558,59 @@
                             field('jiurPrebuildLead').value = cfg.prebuildLeadDays;
                         }
 
+                        function formatDate(value) {
+                            if (!value) {
+                                return '';
+                            }
+
+                            var date = new Date(value);
+                            return isNaN(date.getTime())
+                                ? ''
+                                : date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+                        }
+
+                        function withFullStop(sentence) {
+                            return /[.!?]\s*$/.test(sentence) ? sentence + ' ' : sentence + '. ';
+                        }
+
+                        // Says what the front end is about to do, in the words the plugin gives it. Status
+                        // answers for the caller, who is an administrator by definition on this page, so the
+                        // half of the sentence about everybody else comes from the settings beside it.
+                        function describeState(status) {
+                            var label = status.tabLabel || 'Review';
+                            var adminsOutside = !!(config && (config.showToAdministratorsOutsideWindow || config.adminOnly));
+                            var opens = formatDate(status.opensUtc);
+                            var closes = formatDate(status.closesUtc);
+                            var reason = status.reason || 'the plugin gave no reason';
+
+                            if (!status.enabled) {
+                                say('jiurVisibility', 'Right now the plugin is switched off, so nobody sees anything.', true);
+                                return;
+                            }
+
+                            var line;
+                            if (status.visible) {
+                                line = 'Right now you can see the ' + label + ' tab, reviewing ' + status.year + '. ';
+                                line += status.unlocked
+                                    ? 'The window is open' + (closes ? ', until ' + closes : '') + ', so everyone can.'
+                                    : 'The window' + (opens ? ' opens for everyone else on ' + opens : ' is closed') + '.';
+                            } else {
+                                line = 'Right now the ' + label + ' tab is hidden from you: ' + withFullStop(reason)
+                                    + (adminsOutside ? 'Administrators can still see it.' : 'Neither can administrators.');
+                            }
+
+                            // Only the reasons that mean something is broken get the colour; a closed
+                            // window in June is the plugin working as set.
+                            say('jiurVisibility', line, !status.visible && /Jellystat|exclusion/i.test(reason));
+                        }
+
+                        function refreshState() {
+                            get('YearInReview/Status').then(describeState).catch(function () {
+                                // A convenience line, not a dependency: the form works without it.
+                                say('jiurVisibility', '');
+                            });
+                        }
+
                         function collect() {
                             // Copy over the read config rather than building from scratch, so a field
                             // added to the settings class later survives an edit made before this page
@@ -680,6 +739,7 @@
                                     dataType: 'json'
                                 }).then(function (stored) {
                                     show(stored);
+                                    refreshState();
                                     say('jiurStatus', 'Saved. Cached reports were cleared, so the next time the tab opens it '
                                         + 'rebuilds from Jellystat with these settings.');
                                 }).catch(function (err) {
@@ -705,6 +765,7 @@
 
                             get('YearInReview/Admin/Configuration').then(function (cfg) {
                                 show(cfg);
+                                refreshState();
                             }).catch(function (err) {
                                 return failure(err).then(function (message) {
                                     say('jiurStatus', 'Could not read the settings: ' + message, true);

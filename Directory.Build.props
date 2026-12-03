@@ -7,7 +7,7 @@
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest</AnalysisLevel>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <Version>0.1.0.7</Version>
+    <Version>0.1.0.8</Version>
     <Authors>Jelly Year in Review contributors</Authors>
     <Copyright>Copyright © 2026</Copyright>
     <Product>Year in Review</Product>

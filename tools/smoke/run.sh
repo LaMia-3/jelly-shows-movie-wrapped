@@ -165,6 +165,18 @@ for f in "$ROOT"/Jellyfin.Plugin.YearInReview/Client/*.js; do
 done
 check_js 'the jellystat stub parses' "$WORK/jellystat_stub.mjs"
 
+# The settings page's script is inline in an embedded HTML resource, so the loop above misses it. One
+# block, both delimiters on their own lines; if that ever stops being true this extraction has to be
+# told, which is why the byte count is checked rather than trusted.
+awk '/<script type="text\/javascript">/{flag=1;next} /<\/script>/{flag=0} flag' \
+    "$ROOT/Jellyfin.Plugin.YearInReview/Configuration/configPage.html" > "$WORK/configpage.js"
+if [ -s "$WORK/configpage.js" ]; then
+    check_js 'the settings page script parses' "$WORK/configpage.js"
+else
+    echo "  FAIL  could not find the settings page script to check (the extraction is stale)"
+    fails=$((fails + 1))
+fi
+
 docker network create jwr-net >/dev/null 2>&1 || true
 docker rm -f jwr-stub jwr-smoke >/dev/null 2>&1
 docker run -d --name jwr-stub --network jwr-net --network-alias jellystat \
