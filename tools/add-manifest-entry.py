@@ -16,10 +16,12 @@ That makes two properties worth dying on, and the guards below exist for them:
   * a published entry is a promise to every server already polling this file, so entries are only ever
     added, never rewritten.
 
-The two flags above are the exceptions, and both exist because releases here get deleted and re-cut while
-the plugin is young. --drop retires an entry whose package no longer exists; --replace rewrites one
+The three flags above are the exceptions, and they exist because releases here get deleted and re-cut
+while the plugin is young. --drop retires an entry whose package no longer exists; --replace rewrites one
 version's entry from a file, for a tag that was released twice and now serves different bytes than the
-catalog promises. Both are manual: CI only ever appends.
+catalog promises; --drop-gone does the first of those for every entry answering 404 at once, which is what
+the scheduled catalog-health job runs so a release deleted from the web UI cannot leave the catalog
+offering an install that 404s. The release job itself only ever appends.
 
 Everything identifying the plugin is read out of the meta.json inside the zip, because that is the file
 Jellyfin itself reads once the package is unpacked. Trusting the repository's copy instead is how a
@@ -33,8 +35,12 @@ import hashlib
 import json
 import re
 import sys
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
+
+USER_AGENT = "year-in-review-catalog/1.0"
 
 CHECKSUM = re.compile(r"^[0-9a-f]{32}$")
 # Fields Jellyfin needs per release; a missing one is a plugin that silently never offers an update.
@@ -123,6 +129,83 @@ def drop_version(manifest: Path, version: str, dry_run: bool) -> None:
     print(f"  still advertised: {', '.join(v['version'] for v in written[0]['versions'])}")
 
 
+def probe(url: str, timeout: float = 20.0) -> tuple[str, str]:
+    """Ask the package URL whether it still serves bytes: "live", "gone", or "unknown".
+
+    Only a definitive 404/410 counts as gone. A timeout, a DNS failure or a host that answers 405 to
+    HEAD says nothing about whether the package exists, and pruning on those would delete good entries.
+    """
+    if not url:
+        return "unknown", "no sourceUrl"
+    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return "live", f"HTTP {response.status}"
+    except urllib.error.HTTPError as error:
+        if error.code in (404, 410):
+            return "gone", f"HTTP {error.code}"
+        return "unknown", f"HTTP {error.code}"
+    except Exception as error:  # noqa: BLE001 - network shape varies, none of it is evidence of deletion
+        return "unknown", str(error)
+
+
+def prune_gone(manifest: Path, dry_run: bool) -> int:
+    """Drop every advertised version whose package is no longer downloadable.
+
+    The rule this enforces: a published entry is a promise that the bytes at sourceUrl can be fetched.
+    When a release is deleted the promise outlives it, and a server polling this file offers an install
+    that fails with 404 on someone else's machine. Pruning is safe here and only here - a version nobody
+    can download is worth nothing to anybody, whereas rewriting a live entry would corrupt a real one.
+    """
+    catalog = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(catalog, list) or not catalog:
+        fail(f"{manifest} is not a catalog I can edit")
+    versions = catalog[0].get("versions") or []
+
+    keep: list[dict] = []
+    dropped: list[tuple[str, str]] = []
+    for entry in versions:
+        version = entry.get("version") or "?"
+        state, detail = probe(entry.get("sourceUrl") or "")
+        if state == "gone":
+            dropped.append((version, detail))
+            print(f"gone:    {version} - {entry.get('sourceUrl')} ({detail})")
+        else:
+            keep.append(entry)
+            print(f"{state + ':':8} {version} ({detail})")
+
+    if not dropped:
+        print(f"Nothing to prune: all {len(versions)} advertised versions are downloadable.")
+        return 0
+
+    catalog[0]["versions"] = keep
+    if dry_run:
+        print(json.dumps(catalog, indent=2, ensure_ascii=False))
+        print(f"\n(dry run: {manifest} not written)", file=sys.stderr)
+        return 1
+    manifest.write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    written = json.loads(manifest.read_text(encoding="utf-8"))
+    advertised = {v.get("version") for v in written[0].get("versions") or []}
+    for version, _ in dropped:
+        if version in advertised:
+            fail(f"{manifest} still advertises {version}")
+    for entry in keep:
+        if entry not in written[0]["versions"]:
+            fail(f"{manifest} lost the entry for {entry.get('version')} while pruning others")
+
+    print(f"\nDropped {len(dropped)} from {manifest}: {', '.join(v for v, _ in dropped)}")
+    print(f"  still advertised: {', '.join(sorted(advertised)) or 'nothing'}")
+    if not advertised:
+        print(
+            "  the catalog now offers nothing, which is honest; README's install note installs nothing "
+            "until a release exists again"
+        )
+    names = ", ".join(v for v, _ in dropped)
+    print(f"COMMIT_MESSAGE=Catalog: drop {names}, its release is gone [skip ci]")
+    return 0
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--manifest", required=True, type=Path)
@@ -134,6 +217,12 @@ def main() -> None:
         metavar="VERSION",
         default="",
         help="remove that version's entry instead of adding one, for a release that has been deleted",
+    )
+    ap.add_argument(
+        "--drop-gone",
+        action="store_true",
+        help="check every advertised sourceUrl and remove the ones answering 404 or 410; a host that is "
+        "merely unreachable is left alone, because that is not evidence the package was deleted",
     )
     ap.add_argument("--changelog", default="", help="defaults to the changelog stamped in the zip")
     ap.add_argument("--image-url", default="", help="sets imageUrl; omitted when the file has none")
@@ -154,6 +243,9 @@ def main() -> None:
 
     if args.drop:
         drop_version(args.manifest, args.drop, args.dry_run)
+        return 0
+    if args.drop_gone:
+        prune_gone(args.manifest, args.dry_run)
         return 0
     if not (args.zip and args.repo and args.tag):
         fail("--zip, --repo and --tag are all needed to advertise a release")

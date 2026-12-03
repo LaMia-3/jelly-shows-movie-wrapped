@@ -10,6 +10,9 @@ on:
     branches: ["main"]
     tags: ["v*"]
   pull_request:
+  schedule:
+    # Daily, off the hour. Checks that everything manifest.json advertises can still be downloaded.
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 env:
@@ -83,6 +86,17 @@ jobs:
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
           echo "Building version $version"
+
+      # A version number is spent once it has been advertised, because building it again produces other
+      # bytes for the same URL. Servers that already read the old checksum then fail the download with
+      # "The checksum of the received data doesn't match", a message that names nothing useful. Checked
+      # against main rather than the tag's own copy, and before the release job can attach anything.
+      - name: Refuse a version that is already promised
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python tools/check-recut.py \
+              --url "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/manifest.json" \
+              --version "${{ steps.version.outputs.value }}"
 
       # The changelog a user reads in the dashboard is the annotated tag's own message. A checkout of a
       # tag event has the commit the tag points at and refs/tags/<tag> resolves to that commit, so
@@ -251,4 +265,60 @@ jobs:
             echo '```'
             echo
             echo "Then install Year in Review and restart Jellyfin."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # A release deleted from the web UI leaves its catalog entry behind, and the entry is a promise: every
+  # server polling this file offers the version and then fails with 404 mid-install, which is exactly
+  # what an "installation failed" entry in someone's activity log means. Nothing on our side said so.
+  #
+  # So this job holds the invariant instead of a person's memory: whatever manifest.json advertises is
+  # downloadable, or it is not advertised. It runs daily, on every push to main, and by hand.
+  #
+  # Only an answer of 404 or 410 counts as deleted. A timeout, a DNS failure or a host that refuses HEAD
+  # is not evidence, and pruning on those would delete entries for packages that are perfectly fine -
+  # which is the one way this file could do real damage.
+  catalog-health:
+    name: Prune packages that no longer exist
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: catalog-manifest
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check every advertised package
+        id: prune
+        run: |
+          set -o pipefail
+          python tools/add-manifest-entry.py --manifest manifest.json --drop-gone | tee prune.log
+          message=$(sed -n 's/^COMMIT_MESSAGE=//p' prune.log)
+          echo "message=${message:-Catalog: drop packages that no longer exist [skip ci]}" \
+              >> "$GITHUB_OUTPUT"
+
+      - name: Push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add manifest.json
+          if git diff --cached --quiet; then
+            echo "Every advertised package is still downloadable; nothing to do."
+            exit 0
+          fi
+          git commit -m "${{ steps.prune.outputs.message }}"
+          git pull --rebase --quiet origin main
+          git push --quiet origin HEAD:refs/heads/main
+          {
+            echo "## Catalog pruned"
+            echo
+            echo "These versions were advertised but no longer downloadable, so they are gone from"
+            echo "manifest.json. Cut the tag again to publish them properly."
           } >> "$GITHUB_STEP_SUMMARY"

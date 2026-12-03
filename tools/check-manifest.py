@@ -18,18 +18,28 @@ things should cost one round trip. What each check protects:
                mismatch with no hint that the catalog is what is wrong.
   ordering     newest first, so the top entry and the latest release are the same thing.
   sourceUrl    has to be the release asset for that version, because that is where CI puts the bytes.
-               --check-urls then asks GitHub whether the asset is really there, which catches a deleted
-               release: the catalog would keep advertising a download that answers 404 forever.
+               --check-urls downloads each one, which catches both ways that promise can rot: a deleted
+               release (404 forever), and a re-cut one, where the same URL serves different bytes than
+               the advertised checksum. The second is the nastier: the user gets "The checksum of the
+               received data doesn't match" with nothing anywhere naming the catalog as the cause.
+               A HEAD cannot find it, because the asset exists - only its MD5 disagrees.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
+
+USER_AGENT = "jellyfin-manifest-check"
+# A plugin package is a few hundred KB; anything wildly bigger is a misconfigured URL serving a video or
+# a directory listing, and downloading it to hash it would be the bug rather than the check.
+MAX_PACKAGE_BYTES = 32 * 1024 * 1024
 
 ENTRY_FIELDS = ("version", "changelog", "targetAbi", "sourceUrl", "checksum", "timestamp")
 PLUGIN_FIELDS = ("guid", "name", "description", "overview", "owner", "category")
@@ -37,6 +47,23 @@ CHECKSUM = re.compile(r"^[0-9a-f]{32}$")
 IMAGE_URL = re.compile(r"^https://\S+\.(png|jpe?g|svg|webp)$", re.IGNORECASE)
 
 problems: list[str] = []
+
+
+def download(url: str, timeout: float = 60.0) -> bytes:
+    """Fetch a package the way Jellyfin will: follow redirects, take the whole body.
+
+    HEAD only proves a URL answers. The failure this exists for, an asset replaced underneath a version
+    number that is still advertised, looks perfectly healthy to HEAD.
+    """
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        declared = response.headers.get("Content-Length") or ""
+        if declared.isdigit() and int(declared) > MAX_PACKAGE_BYTES:
+            raise ValueError(f"declares {declared} bytes, more than a plugin package is")
+        body = response.read(MAX_PACKAGE_BYTES + 1)
+    if len(body) > MAX_PACKAGE_BYTES:
+        raise ValueError(f"is bigger than {MAX_PACKAGE_BYTES} bytes, which no plugin package is")
+    return body
 
 
 def bad(message: str) -> None:
@@ -162,15 +189,25 @@ def main() -> int:
                 bad(f"imageUrl {image_url} is not reachable ({exc}); the catalog tile will be blank")
         for entry in versions:
             url = entry.get("sourceUrl") or ""
+            version = entry.get("version") or "?"
             if not url:
                 continue
-            request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "jellyfin-manifest-check"})
             try:
-                with urllib.request.urlopen(request, timeout=30) as response:
-                    if response.status >= 400:
-                        bad(f"{entry.get('version')}: {url} answers {response.status}")
+                body = download(url)
+            except urllib.error.HTTPError as exc:
+                bad(f"{version}: {url} is not downloadable (HTTP {exc.code})")
+                continue
             except Exception as exc:  # noqa: BLE001 - any failure means a user cannot download this
-                bad(f"{entry.get('version')}: {url} is not downloadable ({exc})")
+                bad(f"{version}: {url} is not downloadable ({exc})")
+                continue
+            served = hashlib.md5(body).hexdigest()
+            if served != (entry.get("checksum") or ""):
+                bad(
+                    f"{version}: the catalog promises checksum {entry.get('checksum')} but {url} serves "
+                    f"{served}. Jellyfin will download it and refuse it with a checksum error. This is "
+                    f"what a re-cut release does: build the same version twice and the bytes differ. "
+                    f"Publish the next version number instead."
+                )
 
     return report(args.manifest)
 
