@@ -167,10 +167,21 @@ def main() -> int:
             seen_digest[digest] = version
 
         url = entry.get("sourceUrl") or ""
-        want = f"https://github.com/{args.repo}/releases/download/v{version}/"
-        if url and version_key(version) is not None and not url.startswith(want):
-            bad(f"{label} sourceUrl is not this repository's release asset for {version}; expected it to "
-                f"start with {want}")
+        # Two places may serve a package: the release asset, or a copy committed to the branch. Either is
+        # fine provided it is this repository's and names this version, because what breaks an install is
+        # an address that outlives the bytes - which is why the committed copy exists.
+        if url and version_key(version) is not None:
+            base = url.rsplit("/", 1)[-1]
+            on_release = url.startswith(f"https://github.com/{args.repo}/releases/download/v{version}/")
+            in_branch = (
+                url.startswith(f"https://raw.githubusercontent.com/{args.repo}/main/") and version in base
+            )
+            if not (on_release or in_branch):
+                bad(
+                    f"{label} sourceUrl is not a package this repository serves for {version}: {url}. "
+                    f"Expected {args.repo}'s release asset for v{version}, or a file named after "
+                    f"{version} under raw.githubusercontent.com/{args.repo}/main/"
+                )
 
     sorted_desc = sorted([v for v in order if version_key(v)], key=version_key, reverse=True)
     if order and order != sorted_desc:

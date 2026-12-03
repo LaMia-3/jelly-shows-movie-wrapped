@@ -34,6 +34,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import sys
 import urllib.error
 import urllib.request
@@ -52,6 +53,32 @@ PLUGIN_FIELDS = ("guid", "name", "description", "overview", "owner", "category")
 def fail(message: str) -> None:
     print(f"::error::{message}", file=sys.stderr)
     raise SystemExit(1)
+
+
+def package_url(repo: str, tag: str, asset: str, package_dir: str) -> str:
+    """The address the bytes will be served from.
+
+    Without --package-dir that is the release asset, which is where a person goes to look at a build. With
+    it, the catalog advertises a copy committed to the default branch, and that is the one to use: a
+    release is as easy to delete as to make, and an entry whose asset went away is an install failing on
+    someone else's machine with nothing pointing back here. A committed file goes only when somebody
+    deletes it and commits that, and the file name carries the version, so it never changes underneath a
+    checksum.
+    """
+    if package_dir:
+        return f"https://raw.githubusercontent.com/{repo}/main/{package_dir.strip('/')}/{asset}"
+    return f"https://github.com/{repo}/releases/download/{tag}/{asset}"
+
+
+def stage_package(package_dir: str, zip_path: Path, asset: str, digest: str) -> None:
+    """Put the package in the repository, and prove the copy is the bytes the entry promises."""
+    directory = Path(package_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / asset
+    shutil.copyfile(zip_path, target)
+    copied = hashlib.md5(target.read_bytes()).hexdigest()
+    if copied != digest:
+        fail(f"{target} holds {copied} while the entry advertises {digest}")
 
 
 def version_key(text: str) -> tuple[int, ...]:
@@ -224,6 +251,13 @@ def main() -> None:
         help="check every advertised sourceUrl and remove the ones answering 404 or 410; a host that is "
         "merely unreachable is left alone, because that is not evidence the package was deleted",
     )
+    ap.add_argument(
+        "--package-dir",
+        default="",
+        metavar="DIR",
+        help="copy the zip into DIR (in the working checkout) and advertise that committed file instead "
+        "of the release asset, so deleting the release cannot break the catalog",
+    )
     ap.add_argument("--changelog", default="", help="defaults to the changelog stamped in the zip")
     ap.add_argument("--image-url", default="", help="sets imageUrl; omitted when the file has none")
     ap.add_argument("--dry-run", action="store_true", help="print the entry, write nothing")
@@ -289,8 +323,7 @@ def main() -> None:
         "version": version,
         "changelog": (args.changelog or meta.get("changelog") or f"Release {version}.").strip(),
         "targetAbi": target_abi,
-        # The release holds the bytes: no site to keep alive, and the asset is immutable once uploaded.
-        "sourceUrl": f"https://github.com/{args.repo}/releases/download/{args.tag}/{asset}",
+        "sourceUrl": package_url(args.repo, args.tag, asset, args.package_dir),
         "checksum": digest,
         "timestamp": meta.get("timestamp") or "",
     }
@@ -337,6 +370,8 @@ def main() -> None:
             f"the entry now points at these bytes ({digest}). Servers that already installed the old "
             "file will re-download on their next catalog poll."
         )
+        if not args.dry_run and args.package_dir:
+            stage_package(args.package_dir, args.zip, asset, digest)
         write_manifest(args.manifest, package, version, digest, args.dry_run)
         print(f"Replaced {version} in {args.manifest}")
         print(f"  checksum:   {digest}")
@@ -349,6 +384,11 @@ def main() -> None:
             # tag, or a manual append followed by the job, both end up here with nothing to do. Compared
             # on checksum and URL rather than on the whole object, since changelog wording may have been
             # fixed in the meantime and rewriting a published entry's prose is a diff, not a hazard.
+            if not args.dry_run and args.package_dir:
+                # Nothing to add to the catalog, but the package the entry points at still has to exist.
+                # Staging it again covers the case where the file was deleted from the branch while the
+                # entry stayed.
+                stage_package(args.package_dir, args.zip, asset, digest)
             print(f"{version} is already advertised with these exact bytes; nothing to add")
             print(f"  checksum:   {digest}")
             print(f"  versions:   {', '.join(v['version'] for v in versions)}")
@@ -386,6 +426,10 @@ def main() -> None:
     # entry of a `git show main:manifest.json` the answer to "what is the latest release".
     updated["versions"].sort(key=lambda v: version_key(v["version"]), reverse=True)
 
+    if not args.dry_run and args.package_dir:
+        # Before the manifest, not after: an entry whose package failed to be committed is the exact
+        # broken promise this whole file exists to avoid.
+        stage_package(args.package_dir, args.zip, asset, digest)
     write_manifest(args.manifest, updated, version, digest, args.dry_run)
 
     print(f"Added {version} to {args.manifest}")

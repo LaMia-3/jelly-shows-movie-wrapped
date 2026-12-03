@@ -19,3 +19,4 @@ LICENSE text eol=lf
 *.svg text eol=lf
 *.mjs text eol=lf
 *.png binary
+*.zip binary

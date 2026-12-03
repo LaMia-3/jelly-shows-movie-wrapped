@@ -227,7 +227,8 @@ jobs:
           zip=$(find dist -name '*.zip' -print -quit)
           [ -n "$zip" ] || { echo "::error::the package artifact holds no zip"; exit 1; }
           python tools/add-manifest-entry.py --manifest manifest.json --zip "$zip" \
-              --repo "$GITHUB_REPOSITORY" --tag "$TAG" --changelog "$CHANGELOG"
+              --repo "$GITHUB_REPOSITORY" --tag "$TAG" --changelog "$CHANGELOG" \
+              --package-dir packages
 
       # The release job ran first, so the asset exists and the URL the entry just got can be proved
       # rather than assumed. --check-urls is used only here: a normal push must not fail because
@@ -243,7 +244,9 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add manifest.json
+          # The package travels with the entry: one commit, so there is no moment where the catalog points
+          # at a file the branch does not have.
+          git add manifest.json packages
           if git diff --cached --quiet; then
             echo "manifest.json already describes ${TAG}; nothing to commit"
             exit 0
@@ -263,6 +266,9 @@ jobs:
             echo '```'
             echo "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/manifest.json"
             echo '```'
+            echo
+            echo "The package is committed under packages/, so this install keeps working however the"
+            echo "release list is tidied up afterwards."
             echo
             echo "Then install Year in Review and restart Jellyfin."
           } >> "$GITHUB_STEP_SUMMARY"

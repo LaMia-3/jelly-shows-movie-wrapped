@@ -68,13 +68,15 @@ zip, and the zip's checksum. You add that file's address to Jellyfin once and in
 https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/manifest.json
 ```
 
-That file is `manifest.json` in this repository, committed rather than deployed: pushing a `v*` tag builds
-the package, attaches it to the release, and appends one entry to the file. There is no site to keep
-alive, and the catalog's history is a git log you can read. A version already advertised is never
-rewritten - its number is spent. A second build of the same version serves different bytes from the same
-URL, and every server that read the first checksum would then fail with "The checksum of the received data
-doesn't match", an error that names nothing that could explain it. The code itself lives on
-`git.nuggies.dev/LaMia` too; the GitHub repository is what runs CI and what Jellyfin reads, and it is a
+That file is `manifest.json` in this repository, committed rather than deployed. Pushing a `v*` tag builds
+the package, appends one entry to the file, and commits the package itself under `packages/` in the same
+commit - so the catalog and the bytes it promises arrive together, and nothing you install depends on the
+GitHub release staying put. There is no site to keep alive, and the catalog's history is a git log you can
+read. A version already advertised is never rewritten: its number is spent. A second build of the same
+version serves different bytes from the same URL, and every server that read the first checksum then fails
+with "The checksum of the received data doesn't match" - an error that names nothing which could explain
+it. CI refuses to publish a version the catalog already promises, for that reason. The code itself lives
+on `git.nuggies.dev/LaMia` too; the GitHub repository is what runs CI and what Jellyfin reads, and it is a
 commit ahead of the mirror between a release and the next sync.
 
 Use that address and only that address. GitHub Pages may also serve this branch at
