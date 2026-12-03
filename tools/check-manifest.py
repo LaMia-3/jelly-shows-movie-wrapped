@@ -96,11 +96,17 @@ def main() -> int:
         bad(f"imageUrl {image_url!r} is not an https URL to an image file")
 
     versions = package.get("versions")
-    if not isinstance(versions, list) or not versions:
-        # Goes through bad() rather than printing and returning ok: an empty list is the one shape that
-        # leaves nothing for the summary below to summarise.
-        bad("versions is missing or empty, so the catalog offers nothing")
+    if not isinstance(versions, list):
+        bad("versions is missing, so Jellyfin cannot read this plugin object at all")
         return report(args.manifest)
+    if not versions:
+        # A state worth distinguishing from a mistake: it is what a catalog looks like after a release
+        # gets deleted and before the next tag re-adds its entry. Nothing is installable, which the
+        # summary below says in words, but the file is well-formed and every other rule holds.
+        print(
+            f"::warning::{args.manifest} advertises no versions, so nothing here can be installed yet",
+            file=sys.stderr,
+        )
 
     seen_version: dict[str, int] = {}
     seen_digest: dict[str, str] = {}
@@ -181,7 +187,10 @@ def report(manifest: Path) -> int:
     versions = package["versions"]
     print(f"{manifest}: ok")
     print(f"  plugin:     {package['name']} ({package['guid']})")
-    print(f"  versions:   {len(versions)} ({', '.join(v['version'] for v in versions)})")
+    print(
+        f"  versions:   {len(versions)}"
+        f" ({', '.join(v['version'] for v in versions) or 'none - nothing installable yet'})"
+    )
     if versions:
         newest = max(versions, key=lambda v: version_key(v["version"]))
         print(f"  newest:     {newest['version']} for Jellyfin {newest['targetAbi']}")
