@@ -81,7 +81,10 @@ class Api:
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 raw = response.read()
-                return response.status, (json.loads(raw) if raw else None)
+                try:
+                    return response.status, (json.loads(raw) if raw else None)
+                except Exception:  # noqa: BLE001 - plugin pages come back as HTML, not JSON
+                    return response.status, raw.decode("utf-8", "replace")
         except urllib.error.HTTPError as error:
             raw = error.read()
             try:
@@ -179,6 +182,8 @@ def main() -> int:
             print(f"  {field(package, 'name')} abi={field(pick_version(package) or {}, 'targetAbi')}", file=sys.stderr)
         return 1
 
+    guid = field(mine, "guid") or ""
+    guid_n = guid.replace("-", "")
     release = pick_version(mine) or {}
     version = field(release, "version") or "0"
     print(f"offered: {field(mine, 'name')} {version} for Jellyfin {field(release, 'targetAbi')}")
@@ -222,29 +227,61 @@ def main() -> int:
         print("FAIL: the plugin is not present after installing", file=sys.stderr)
         return 1
     print(f"installed: {field(installed, 'name')} {field(installed, 'version')} status={field(installed, 'status')}")
+    # A freshly installed plugin sits at Restart until the server comes back up, so the restart - which
+    # is the part that proves the unpacked assembly actually loads - has to happen before this is called
+    # a failure.
     if field(installed, "status") not in ("Active", "Loaded"):
-        print(
-            "  note: Jellyfin loads a freshly installed plugin on the next server restart. "
-            "Re-run with --restart if this container is disposable.",
-            file=sys.stderr,
-        )
-        return 1
-
-    if args.restart:
-        print("restarting the server to prove it loads from disk too")
-        api.call("POST", "/Reboot")
-        time.sleep(20)
+        if not args.restart:
+            print(
+                "  note: Jellyfin loads a freshly installed plugin on the next server restart. Re-run "
+                "with --restart (RESTART=1) if this container is disposable.",
+                file=sys.stderr,
+            )
+            return 1
+        print("restarting the server to prove the plugin loads from disk too")
+        status, _ = api.call("POST", "/Reboot")
+        if status == 404:
+            status, _ = api.call("POST", "/System/Restart")
+        print(f"  reboot requested: HTTP {status}")
+        time.sleep(25)
         for _ in range(20):
             try:
                 signed_in_as = sign_in(api, signed_in_as, args.password)
                 break
-            except SystemExit:
+            except (ApiError, SystemExit):
                 time.sleep(5)
         status, plugins = api.call("GET", "/Plugins")
         installed = next((p for p in plugins or [] if field(p, "name") == args.name), None)
         print(f"after restart: {installed and field(installed, 'status')}")
         if not installed or field(installed, "status") not in ("Active", "Loaded"):
+            print(
+                "FAIL: the package downloaded and unpacked but the assembly did not load. Look for the "
+                "plugin's own exception in the server log.",
+                file=sys.stderr,
+            )
             return 1
+
+    # Two things only answer if the assembly really loaded, and both are what an admin touches first.
+    # /Plugins/{id}/Configuration needs an administrator, so it is checked with the token we hold.
+    status, _ = api.call("GET", f"/Plugins/{guid_n}/Configuration")
+    print(f"plugin configuration: HTTP {status}")
+    if status != 200:
+        print("FAIL: the plugin loaded but its configuration endpoint did not answer", file=sys.stderr)
+        return 1
+
+    # The settings page is served as HTML by the plugin; Jellyfin resolves it by the page name the plugin
+    # registers, not by its guid. Anonymous, because that is how the dashboard fetches it.
+    page = "/web/ConfigurationPage?" + urlencode({"name": args.name})
+    status, body = api.call("GET", page)
+    html = body if isinstance(body, str) else ""
+    marker = "yearInReviewConfigForm"
+    print(f"settings page: HTTP {status}, {len(html)} bytes, form present: {marker in html}")
+    if status != 200 or marker not in html:
+        print(
+            f"FAIL: {page} did not serve the plugin's own form (looked for {marker!r})",
+            file=sys.stderr,
+        )
+        return 1
 
     print("PASS")
     return 0
