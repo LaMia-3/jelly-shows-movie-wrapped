@@ -27,6 +27,11 @@ AUTH_CLI='Authorization: MediaBrowser Client="smoke-cli", Device="smoke-cli", De
 J="http://127.0.0.1:$PORT${BASE_URL#http://127.0.0.1:$PORT}"
 DOC="$J/web/index.html"
 ROOTDOC="http://127.0.0.1:$PORT/web/index.html"
+# What a browser actually asks for. The "#/home" in an address like /web/#/home never reaches the
+# server, so the document that arrives is "/web/"; "/web/index.html" is the same file addressed
+# directly, and the only spelling this script used to request - which is how a middleware matching
+# only that URL came to inject a tab nobody had ever seen.
+WEBDOC="$J/web/"
 
 fails=0
 step() { printf '\n=== %s ===\n' "$1"; }
@@ -228,7 +233,7 @@ step "waiting for jellyfin"
 # The document is served before ApplicationHost finishes its first-run database work, and until that
 # is done everything else answers 503, so the document and the API get separate readiness loops.
 for _ in $(seq 1 90); do
-    curl -s "$DOC" | grep -q '</head>' && break
+    curl -s "$WEBDOC" | grep -q '</head>' && break
     # A path base Jellyfin refuses looks like this: the root document serves, the prefixed one does not.
     [ -n "$BASE_URL" ] && [ "$(code "$ROOTDOC")" = "200" ] && break
     sleep 2
@@ -243,8 +248,8 @@ done
 expect 'plugin loaded' "$(docker logs jwr-smoke 2>&1 | grep -c 'Loaded plugin: Year in Review')" '1'
 
 step 'injected tags'
-if ! curl -s "$DOC" | grep -q '</head>'; then
-    echo "nothing served at $DOC"
+if ! curl -s "$WEBDOC" | grep -q '</head>'; then
+    echo "nothing served at $WEBDOC"
     if [ -n "$BASE_URL" ]; then
         echo "Jellyfin ignored BaseUrl=$BASE_URL - under Docker's port mapping it does not adopt a"
         echo "path base, and it does not honour X-Forwarded-Prefix either. Check the prefix behaviour"
@@ -252,12 +257,18 @@ if ! curl -s "$DOC" | grep -q '</head>'; then
     fi
     exit 2
 fi
-HTML=$(curl -s "$DOC")
-echo "$HTML" | grep -o '<link rel="stylesheet"[^>]*YearInReview[^>]*>'
-echo "$HTML" | grep -o '<script src="[^"]*YearInReview[^>]*>'
+# Both spellings, every run. One of them is what a browser sends, and the tab only exists if the
+# document served *there* carries the tags.
 prefix=${BASE_URL#http://127.0.0.1:$PORT}
-expect_contains 'stylesheet tag points at the plugin' "$HTML" "$prefix/YearInReview/Client/Styles"
-expect_contains 'script tag points at the plugin' "$HTML" "$prefix/YearInReview/Client/Script"
+for spelling in "$WEBDOC" "$DOC"; do
+    HTML=$(curl -s "$spelling")
+    echo "$HTML" | grep -o '<link rel="stylesheet"[^>]*YearInReview[^>]*>'
+    echo "$HTML" | grep -o '<script src="[^"]*YearInReview[^>]*>'
+    expect_contains "stylesheet tag at $spelling" "$HTML" "$prefix/YearInReview/Client/Styles"
+    expect_contains "script tag at $spelling" "$HTML" "$prefix/YearInReview/Client/Script"
+    expect "exactly one script tag at $spelling, never stacked" \
+        "$(printf '%s\n' "$HTML" | grep -c 'YearInReview/Client/Script')" '1'
+done
 
 step 'first-run wizard'
 # Jellyfin 12 starts with a pending "root" administrator that the web wizard hands a password. The

@@ -26,8 +26,9 @@ namespace Jellyfin.Plugin.YearInReview.WebInjection;
 /// document itself, which the server hands out as a static file: this middleware sits in front of
 /// it and rewrites one marker.
 ///
-/// Two details make this safe to leave switched on. It only claims <c>index.html</c> and nothing
-/// else, so no other response is ever buffered; and if the marker is missing, changed upstream, or
+/// Two details make this safe to leave switched on. It only claims the web client's own document -
+/// which paths those are is <see cref="ShellPaths"/>'s decision, on a table, because the first answer
+/// was wrong in a way no test caught - and nothing else, so no other response is ever buffered; and if the marker is missing, changed upstream, or
 /// the page is not HTML, it passes the response through untouched. A plugin that cannot inject is
 /// invisible, not a broken dashboard.
 /// </remarks>
@@ -62,7 +63,7 @@ public sealed class ScriptInjectionStartupFilter : IStartupFilter
         /// </summary>
         /// <remarks>
         /// Absolute paths, not relative ones, and this is the part that decides whether the tab works at
-        /// all behind a proxy. The document is served from /web/index.html while this plugin's routes sit
+        /// all behind a proxy. The document is served from /web/ while this plugin's routes sit
         /// at the root of whatever path base the server is mounted under, so a URL resolved against the
         /// document would go looking for the script inside /web and get the SPA's 404 page instead.
         /// Prefixing the request's own path base covers a plain server and one behind "/jellyfin" without
@@ -154,18 +155,13 @@ public sealed class ScriptInjectionStartupFilter : IStartupFilter
                 return false;
             }
 
-            var path = request.Path.Value;
-            if (string.IsNullOrEmpty(path))
-            {
-                return false;
-            }
-
-            // The client routes by hash, so every screen of the web UI is one of these documents plus a
-            // fragment. Extensionless paths belong to the API ("/System/Info", "/Items") and must not be
-            // buffered or rewritten, however they were requested.
-            return path.Equals("/", StringComparison.OrdinalIgnoreCase)
-                || path.Equals("/index.html", StringComparison.OrdinalIgnoreCase)
-                || path.Equals("/web/index.html", StringComparison.OrdinalIgnoreCase);
+            // Which paths are the web client's document is decided somewhere else, on a table, because
+            // this file cannot show a path being missed. It asked for "/web/index.html" while a browser
+            // asks for "/web/" - the "#/home" in the address never reaches the server - so it injected
+            // into a URL nobody requests. Extensionless API paths stay out by not being on that list:
+            // "/System/Info" and "/Items" are not documents, however they are asked for, and buffering
+            // them would put this middleware inside every call the client makes.
+            return ShellPaths.IsShell(request.Path.Value);
         }
 
         private static async Task<bool> CanRewriteAsync(HttpResponse response, MemoryStream buffer)

@@ -7,6 +7,7 @@ using Jellyfin.Plugin.YearInReview.Configuration;
 using Jellyfin.Plugin.YearInReview.Jellystat;
 using Jellyfin.Plugin.YearInReview.Models;
 using Jellyfin.Plugin.YearInReview.Services;
+using Jellyfin.Plugin.YearInReview.WebInjection;
 
 namespace YearInReview.Harness;
 
@@ -529,6 +530,38 @@ internal static class Program
         Check("the movies and shows split by what Jellyfin says the item is",
             Close(built.Totals.MovieHours, 2.0, 0.02) && Close(built.Totals.ShowHours, 0.75, 0.06),
             $"{built.Totals.MovieHours:0.00} film / {built.Totals.ShowHours:0.00} shows");
+
+        Section("which requests count as the web client's document");
+        // The tab exists because this plugin rewrites the HTML of the page that boots the client, so a
+        // path missed here is a tab that never appears - on every server, for every user, with a clean
+        // log and a settings page insisting everything is configured. "/web/" is the address a browser
+        // uses; the fragment in /web/#/home never reaches the server, so "/web/index.html" is not what
+        // arrives. Checking the second and never the first is how this shipped.
+        (string Path, bool IsDocument)[] Documents =
+        {
+            ("/", true),
+            ("/index.html", true),
+            ("/web", true),
+            ("/web/", true),
+            ("/web/index.html", true),
+            ("/Web/Index.HTML", true),
+            ("/web/index", false),
+            ("/web/app.js", false),
+            ("/web/serviceworker.js", false),
+            ("/web/favicon.ico", false),
+            ("/System/Info", false),
+            ("/Items", false),
+            ("/YearInReview/Client/Script", false),
+            ("/Web/ConfigurationPage", false),
+            (string.Empty, false),
+        };
+        foreach (var (path, isDocument) in Documents)
+        {
+            Check($"\"{path}\" is {(isDocument ? "a document to rewrite" : "left alone")}",
+                ShellPaths.IsShell(path) == isDocument, ShellPaths.IsShell(path));
+        }
+
+        Check("no path at all is not a document", !ShellPaths.IsShell(null));
     }
 
     private static void Section(string title) => Console.WriteLine($"\n-- {title}");
