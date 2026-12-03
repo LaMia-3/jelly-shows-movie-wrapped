@@ -8,6 +8,9 @@ using Jellyfin.Plugin.YearInReview.Jellystat;
 using Jellyfin.Plugin.YearInReview.Models;
 using Jellyfin.Plugin.YearInReview.Services;
 using Jellyfin.Plugin.YearInReview.WebInjection;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 
 namespace YearInReview.Harness;
 
@@ -35,6 +38,7 @@ internal static class Program
         CalendarTests();
         AggregatorTests();
         FilterTests();
+        ClassificationTests();
         WireShapeTests();
         DashboardTests();
         VisibilityTests();
@@ -340,15 +344,114 @@ internal static class Program
         ReleaseEndDay = 31
     };
 
+    /// <summary>
+    /// Which side of the report a library item belongs on, and whose artwork a card asks for.
+    /// </summary>
+    private static void ClassificationTests()
+    {
+        Section("films and shows, however the play was logged");
+
+        // The kinds a play can be logged against. Live TV has no entity type of its own in the
+        // library, so there is nothing here to test.
+        (string Name, BaseItem Item, bool Television)[] kinds =
+        [
+            ("a film", new Movie(), false),
+            ("a trailer", new Trailer(), false),
+            ("a music video", new MusicVideo(), false),
+            ("a box set", new BoxSet(), false),
+            ("an episode", new Episode(), true),
+            ("a series", new Series(), true),
+            ("a season", new Season(), true)
+        ];
+
+        foreach (var (name, item, television) in kinds)
+        {
+            var answered = ItemResolver.IsTelevision(item);
+            Check($"{name} belongs on the {(television ? "shows" : "films")} side", answered == television, answered);
+        }
+
+        // What a real server produced: plays logged against the series itself, no case for a Series in
+        // the resolver, and a fall-through that filed them as films - with the series' genres and the
+        // series' year, because that is where those live. The most watched "film" of the year came out
+        // as Taskmaster at 59 plays, while the same show sat in the shows list as well, rebuilt from
+        // its episode rows, and the two lists disagreed about how long it had been watched.
+        var seriesPlay = Row(SeriesId, "Severance", null, "2025-02-02 20:00:00", 5400, "Android", "Living Room TV");
+        var extraItems = new Dictionary<Guid, ResolvedItem>
+        {
+            [SeriesId] = new ResolvedItem(
+                SeriesId,
+                "Severance",
+                true,
+                2022,
+                ["Drama", "Mystery"],
+                TimeSpan.TicksPerMinute * 52,
+                SeriesId,
+                "Severance")
+        };
+
+        var both = Build([.. Rows(), seriesPlay], new PluginConfiguration(), extraItems: extraItems);
+
+        Check(
+            "a series played as itself is not filed as a film",
+            both.TopMovies.All(static m => m.Name != "Severance"),
+            string.Join(", ", both.TopMovies.Select(static m => m.Name)));
+        Check(
+            "a series played as itself appears once, among the shows",
+            both.TopSeries.Count == 1 && both.TopSeries[0].Name == "Severance",
+            string.Join(", ", both.TopSeries.Select(static s => s.Name + ":" + s.Hours)));
+        Check(
+            "its hours join the show's instead of counting twice",
+            Close(both.TopSeries[0].Hours, 4.5, 0.02),
+            both.TopSeries[0].Hours.ToString("0.00", CultureInfo.InvariantCulture));
+        Check(
+            "the counts of films and shows hold while it moves",
+            both.Totals.MoviesWatched == 3 && both.Totals.SeriesWatched == 1,
+            both.Totals.MoviesWatched + " films, " + both.Totals.SeriesWatched + " shows");
+
+        // An episode carries no primary image of its own and the image service will not climb to the
+        // parent for one, so every show card rendered a grey box with a question mark on it.
+        var seriesArt = SeriesId.ToString("N", CultureInfo.InvariantCulture);
+        var duneArt = DuneId.ToString("N", CultureInfo.InvariantCulture);
+        Check(
+            "a show card asks the series for artwork",
+            both.TopSeries[0].ImagePath?.Contains(seriesArt, StringComparison.OrdinalIgnoreCase) == true,
+            both.TopSeries[0].ImagePath);
+        Check("a show card opens the series page, where its art is", both.TopSeries[0].ItemId == seriesArt, both.TopSeries[0].ItemId);
+        Check("a film card still asks the film itself", both.TopMovies[0].ImagePath?.Contains(duneArt, StringComparison.OrdinalIgnoreCase) == true,
+            both.TopMovies[0].ImagePath);
+    }
+
     private static WrappedReport Build(
         List<JellystatActivityRow> rows,
         PluginConfiguration config,
         List<JellystatActivityRow>? previous = null,
-        TimeZoneInfo? timeZone = null)
+        TimeZoneInfo? timeZone = null,
+        Dictionary<Guid, ResolvedItem>? extraItems = null)
     {
         config.ReportYearOverride = 2025;
         var now = new DateTimeOffset(2026, 1, 5, 12, 0, 0, TimeSpan.Zero);
         var zone = timeZone ?? TimeZoneInfo.Utc;
+
+        var items = new Dictionary<Guid, ResolvedItem>
+        {
+            [DuneId] = new ResolvedItem(DuneId, "Dune", false, 2021, ["Science Fiction", "Action"], TimeSpan.TicksPerMinute * 155, null, null),
+            [ArrivalId] = new ResolvedItem(ArrivalId, "Arrival", false, 2016, ["Science Fiction", "Drama"], TimeSpan.TicksPerMinute * 144, null, null),
+            // Episodes carry the series' genres, which is what ItemResolver does for them.
+            [Episode1] = Episode(Episode1, "Good News About Hell"),
+            [Episode2] = Episode(Episode2, "The Weirdest One"),
+            [Episode3] = Episode(Episode3, "Hello Goodbye"),
+            [Episode4] = Episode(Episode4, "The Outie")
+        };
+
+        // For a test that needs a kind of library item this year's rows do not contain, such as a play
+        // the server logged against the series itself.
+        if (extraItems is not null)
+        {
+            foreach (var pair in extraItems)
+            {
+                items[pair.Key] = pair.Value;
+            }
+        }
 
         return ReportAggregator.Build(new WrappedBuildContext
         {
@@ -359,16 +462,7 @@ internal static class Program
             Rows = rows,
             PreviousYearRows = config.CompareWithPreviousYear ? previous : null,
             TimeZone = zone,
-            Items = new Dictionary<Guid, ResolvedItem>
-            {
-                [DuneId] = new ResolvedItem(DuneId, "Dune", false, 2021, ["Science Fiction", "Action"], TimeSpan.TicksPerMinute * 155, null, null),
-                [ArrivalId] = new ResolvedItem(ArrivalId, "Arrival", false, 2016, ["Science Fiction", "Drama"], TimeSpan.TicksPerMinute * 144, null, null),
-                // Episodes carry the series' genres, which is what ItemResolver does for them.
-                [Episode1] = Episode(Episode1, "Good News About Hell"),
-                [Episode2] = Episode(Episode2, "The Weirdest One"),
-                [Episode3] = Episode(Episode3, "Hello Goodbye"),
-                [Episode4] = Episode(Episode4, "The Outie")
-            }
+            Items = items
         });
     }
 
