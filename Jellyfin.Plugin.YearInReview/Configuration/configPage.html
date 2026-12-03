@@ -625,11 +625,20 @@
                                 button.disabled = true;
                                 say('jiurMaintenanceStatus', 'Rebuilding every user...');
                                 post('YearInReview/Admin/Rebuild').then(function (result) {
+                                    // `failed` is a number. The field used to be a list, and `if (list)`
+                                    // says yes to an empty one, which told an administrator that a clean
+                                    // run had failures it never named. Ask a number, and name them.
+                                    var failed = result.failed || 0;
+                                    var details = result.failureDetails || [];
                                     var message = 'Built reports for ' + result.built + ' user(s).';
-                                    if (result.failures) {
-                                        message += ' ' + result.failures + ' failed; the server log has the reason.';
+                                    if (failed > 0) {
+                                        var who = details.slice(0, 3).join('; ');
+                                        message += ' ' + failed + ' failed' + (who ? ': ' + who : '') + '.';
+                                        if (details.length > 3) {
+                                            message += ' The rest are in the server log.';
+                                        }
                                     }
-                                    say('jiurMaintenanceStatus', message, !!result.failures);
+                                    say('jiurMaintenanceStatus', message, failed > 0);
                                 }).catch(function (err) {
                                     return failure(err).then(function (message) {
                                         say('jiurMaintenanceStatus', message, true);

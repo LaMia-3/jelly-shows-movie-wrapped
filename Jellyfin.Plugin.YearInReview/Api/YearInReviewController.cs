@@ -156,7 +156,18 @@ public class YearInReviewController : ControllerBase
         try
         {
             var result = await _reports.RebuildAllAsync(year, true, null, cancellationToken).ConfigureAwait(false);
-            return OkJson(new { built = result.UsersBuilt, failures = result.Failures });
+
+            // A count and a list, each named as what it is. This used to send the list alone, and the
+            // settings page asked `if (result.failures)` - an empty array answers that yes, because [] is
+            // truthy - so a clean run of eleven users read "Built reports for 11 user(s).  failed; the
+            // server log has the reason." with no count, because an empty array stringifies to nothing.
+            // A number cannot do that, and the details keep a field of their own.
+            return OkJson(new
+            {
+                built = result.UsersBuilt,
+                failed = result.Failures.Count,
+                failureDetails = result.Failures,
+            });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

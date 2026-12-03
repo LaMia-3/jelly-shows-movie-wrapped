@@ -428,6 +428,10 @@ expect 'out of season the page opens' "$(page)" '200'
 expect 'out of season the settings endpoint answers' "$(code -H "$HDR" "$J/YearInReview/Admin/Configuration")" '200'
 expect_contains 'and the settings say nothing about being closed'     "$(curl -s -H "$HDR" "$J/YearInReview/Admin/Configuration")" '"jellystatUrl"'
 expect 'out of season a rebuild can still be started' "$(code -X POST -H "$HDR" "$J/YearInReview/Admin/Rebuild")" '200'
+# The body and not only the status: the settings page reads these fields, and until 0.1.0.7 it read a
+# list where a count belonged, so `if (result.failures)` said yes to an empty list and a clean run
+# announced failures it could not name. A rebuild that worked has to be able to say so, in a number.
+expect_contains 'a rebuild that worked says so with a number' "$(curl -s -X POST -H "$HDR" "$J/YearInReview/Admin/Rebuild")" '"failed":0'
 expect_contains 'the window itself reports that it is shut' "$(curl -s -H "$HDR" "$J/YearInReview/Status")" '"unlocked":false'
 expect_contains 'an administrator who turned the preview off loses the tab' "$(curl -s -H "$HDR" "$J/YearInReview/Status")" '"visible":false'
 if [ -n "$VTOKEN" ]; then
