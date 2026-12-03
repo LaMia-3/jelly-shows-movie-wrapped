@@ -13,3 +13,6 @@ tools/smoke/.run/
 /site/
 /tools/preview/.preview/
 /tools/preview/.shots/
+.catalog-url.txt
+
+.scratch-*

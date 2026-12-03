@@ -48,12 +48,35 @@ def version_key(text: str) -> tuple[int, ...]:
 
 
 def read_meta(zip_path: Path) -> dict:
-    with zipfile.ZipFile(zip_path) as archive:
+    try:
+        archive = zipfile.ZipFile(zip_path)
+    except (zipfile.BadZipFile, IsADirectoryError) as error:
+        # CI hands this the artifact it just downloaded; a truncated or plain-text download reads worse
+        # as a traceback than as the one line that says what arrived.
+        fail(f"{zip_path} is not a readable zip ({error}); download the release asset again")
+    with archive:
         names = [n for n in archive.namelist() if n.lower().endswith("meta.json")]
         if not names:
             fail(f"{zip_path} has no meta.json; Jellyfin cannot identify an unnamed plugin")
         # A zip of a plugin folder holds meta.json at the root; tolerate a single wrapper directory.
         return json.loads(archive.read(sorted(names, key=len)[0]).decode("utf-8"))
+
+
+def write_manifest(path: Path, package: dict, version: str, digest: str, dry_run: bool) -> None:
+    """Write the catalog back, then read it again to be certain the entry landed exactly once.
+
+    A file that does not parse, or that lists a version twice, poisons the feed for every server polling
+    it - which is worse than a failed build.
+    """
+    if dry_run:
+        print(json.dumps([package], indent=2, ensure_ascii=False))
+        print(f"\n(dry run: {path} not written)", file=sys.stderr)
+        return
+    path.write_text(json.dumps([package], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    written = json.loads(path.read_text(encoding="utf-8"))
+    matches = [v for v in written[0]["versions"] if v["version"] == version]
+    if len(matches) != 1 or matches[0]["checksum"] != digest:
+        fail(f"{path} does not hold exactly one entry for {version} with checksum {digest}")
 
 
 def main() -> None:
@@ -65,6 +88,18 @@ def main() -> None:
     ap.add_argument("--changelog", default="", help="defaults to the changelog stamped in the zip")
     ap.add_argument("--image-url", default="", help="sets imageUrl; omitted when the file has none")
     ap.add_argument("--dry-run", action="store_true", help="print the entry, write nothing")
+    ap.add_argument(
+        "--replace",
+        action="store_true",
+        help="point an already advertised version at these bytes instead of refusing; for a tag whose "
+        "release was cut twice, where the file must describe the package that actually exists",
+    )
+    ap.add_argument(
+        "--asset-name",
+        default="",
+        help="file name the release serves; defaults to the zip's own name, which is right in CI where "
+        "the artifact is downloaded under that name",
+    )
     args = ap.parse_args()
 
     if not args.zip.is_file():
@@ -72,6 +107,15 @@ def main() -> None:
     if not args.tag.startswith("v"):
         fail(f"tag {args.tag!r} does not start with v")
     version = args.tag[1:]
+
+    # The URL is built from the name of the file handed to the script, so a copy named anything else -
+    # /tmp/live.zip on the way to fixing a release, say - would advertise a path that 404s.
+    asset = args.asset_name or args.zip.name
+    if version not in asset:
+        fail(
+            f"{args.zip.name} does not look like the package for {version}; the release serves "
+            f"'year-in-review_{version}.zip', so rename the file or pass --asset-name"
+        )
 
     digest = hashlib.md5(args.zip.read_bytes()).hexdigest()
     # An empty or zero digest makes an uninstallable release that Jellyfin reports as a checksum
@@ -98,7 +142,7 @@ def main() -> None:
         "changelog": (args.changelog or meta.get("changelog") or f"Release {version}.").strip(),
         "targetAbi": target_abi,
         # The release holds the bytes: no site to keep alive, and the asset is immutable once uploaded.
-        "sourceUrl": f"https://github.com/{args.repo}/releases/download/{args.tag}/{args.zip.name}",
+        "sourceUrl": f"https://github.com/{args.repo}/releases/download/{args.tag}/{asset}",
         "checksum": digest,
         "timestamp": meta.get("timestamp") or "",
     }
@@ -127,9 +171,43 @@ def main() -> None:
 
     versions = package.get("versions") or []
     known = [v.get("version") for v in versions]
-    if version in known:
+    same_version = [other for other in versions if other.get("version") == version]
+    if same_version and args.replace:
+        # A tag released twice leaves the catalog advertising bytes that no longer exist: the second
+        # build produced a different file, and Jellyfin checks the md5 before it will install anything.
+        # Refusing here would strand the catalog, so --replace rewrites that one entry from these bytes.
+        existing = same_version[0]
+        replaced = dict(entry)
+        if not replaced.get("changelog"):
+            replaced["changelog"] = existing.get("changelog", "")
+        for field in ("category",):
+            replaced[field] = replaced.get(field) or existing.get(field)
+        versions[versions.index(existing)] = replaced
+        package["versions"] = sorted(versions, key=lambda v: version_key(v["version"]), reverse=True)
+        print(
+            f"::warning::{version} was already advertised with checksum {existing.get('checksum')}; "
+            f"the entry now points at these bytes ({digest}). Servers that already installed the old "
+            "file will re-download on their next catalog poll."
+        )
+        write_manifest(args.manifest, package, version, digest, args.dry_run)
+        print(f"Replaced {version} in {args.manifest}")
+        print(f"  checksum:   {digest}")
+        print(f"  sourceUrl:  {replaced['sourceUrl']}")
+        return 0
+    if same_version:
+        existing = same_version[0]
+        if existing.get("checksum") == digest and existing.get("sourceUrl") == entry["sourceUrl"]:
+            # Re-running a release whose entry already landed must not fail: the catalog job of a retried
+            # tag, or a manual append followed by the job, both end up here with nothing to do. Compared
+            # on checksum and URL rather than on the whole object, since changelog wording may have been
+            # fixed in the meantime and rewriting a published entry's prose is a diff, not a hazard.
+            print(f"{version} is already advertised with these exact bytes; nothing to add")
+            print(f"  checksum:   {digest}")
+            print(f"  versions:   {', '.join(v['version'] for v in versions)}")
+            return 0
         fail(
-            f"{version} is already in {args.manifest} (has: {', '.join(map(str, known))}). "
+            f"{version} is already in {args.manifest} (has: {', '.join(map(str, known))}) but with a "
+            f"different package: existing checksum {existing.get('checksum')}, these bytes {digest}. "
             "A published entry is a promise to servers polling this file: bump the version instead of "
             "re-releasing a number that is already advertised."
         )
@@ -160,27 +238,13 @@ def main() -> None:
     # entry of a `git show main:manifest.json` the answer to "what is the latest release".
     updated["versions"].sort(key=lambda v: version_key(v["version"]), reverse=True)
 
-    if args.dry_run:
-        print(json.dumps(updated, indent=2, ensure_ascii=False))
-        print(f"\n(dry run: {args.manifest} not written)", file=sys.stderr)
-        return
-
-    args.manifest.write_text(
-        json.dumps([updated], indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-
-    # Read it back: a file that does not parse, or that holds the entry twice, poisons the feed for
-    # every server polling it, and that is worse than a failed build.
-    written = json.loads(args.manifest.read_text(encoding="utf-8"))
-    matches = [v for v in written[0]["versions"] if v["version"] == version]
-    if len(matches) != 1 or matches[0]["checksum"] != digest:
-        fail(f"{args.manifest} does not hold exactly one entry for {version} with checksum {digest}")
+    write_manifest(args.manifest, updated, version, digest, args.dry_run)
 
     print(f"Added {version} to {args.manifest}")
     print(f"  targetAbi:  {target_abi}")
     print(f"  checksum:   {digest}")
     print(f"  sourceUrl:  {entry['sourceUrl']}")
-    print(f"  versions:   {', '.join(v['version'] for v in written[0]['versions'])}")
+    print(f"  versions:   {', '.join(v['version'] for v in updated['versions'])}")
 
 if __name__ == "__main__":
     main()

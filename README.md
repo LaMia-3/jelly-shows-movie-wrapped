@@ -82,12 +82,6 @@ To add it:
 3. Restart Jellyfin when prompted. The plugin is only loaded at startup, so the tab will not appear until
    you do.
 
-What you paste is the address of the catalog file itself, not a web page about the plugin - the same shape
-as the official one, `https://repo.jellyfin.org/files/plugin/manifest.json`. Jellyfin keeps the list in
-`system.xml` under `PluginRepositories`, which is the place to look when a repository refuses to save.
-Jellyfin fetches catalogs on a scheduled task called **Update Plugins**, so a brand new repository can take
-a moment or a manual run of that task to show anything.
-
 ### Option B - install the package by hand
 
 Grab `year-in-review_<version>.zip` from the releases - the same bytes the catalog points at - and
