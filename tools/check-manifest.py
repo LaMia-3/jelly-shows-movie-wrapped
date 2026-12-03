@@ -49,6 +49,22 @@ IMAGE_URL = re.compile(r"^https://\S+\.(png|jpe?g|svg|webp)$", re.IGNORECASE)
 problems: list[str] = []
 
 
+def branch_copy(url: str, repo: str, root: Path) -> Path | None:
+    """The working-tree file behind a raw.githubusercontent URL for this repository's default branch.
+
+    CI checks a catalog it is about to push, and a package that this very commit adds has no address yet -
+    asking the network for it could only ever fail. The bytes are sitting in the checkout, so read those;
+    the URL is the same bytes a commit later, and the health check on main reads the URL once it exists.
+    """
+    prefix = f"https://raw.githubusercontent.com/{repo}/main/"
+    if not repo or not url.startswith(prefix):
+        return None
+    relative = url[len(prefix):]
+    if ".." in relative or relative.startswith("/"):
+        return None
+    return root / relative
+
+
 def download(url: str, timeout: float = 60.0) -> bytes:
     """Fetch a package the way Jellyfin will: follow redirects, take the whole body.
 
@@ -203,18 +219,29 @@ def main() -> int:
             version = entry.get("version") or "?"
             if not url:
                 continue
-            try:
-                body = download(url)
-            except urllib.error.HTTPError as exc:
-                bad(f"{version}: {url} is not downloadable (HTTP {exc.code})")
-                continue
-            except Exception as exc:  # noqa: BLE001 - any failure means a user cannot download this
-                bad(f"{version}: {url} is not downloadable ({exc})")
-                continue
+            local = branch_copy(url, args.repo, args.manifest.resolve().parent)
+            if local is not None:
+                if not local.is_file():
+                    bad(
+                        f"{version}: {url} only exists once this commit is pushed, and {local} is not in "
+                        "the working tree, so the package was never staged next to the catalog"
+                    )
+                    continue
+                body, where = local.read_bytes(), str(local)
+            else:
+                where = url
+                try:
+                    body = download(url)
+                except urllib.error.HTTPError as exc:
+                    bad(f"{version}: {url} is not downloadable (HTTP {exc.code})")
+                    continue
+                except Exception as exc:  # noqa: BLE001 - any failure means a user cannot download this
+                    bad(f"{version}: {url} is not downloadable ({exc})")
+                    continue
             served = hashlib.md5(body).hexdigest()
             if served != (entry.get("checksum") or ""):
                 bad(
-                    f"{version}: the catalog promises checksum {entry.get('checksum')} but {url} serves "
+                    f"{version}: the catalog promises checksum {entry.get('checksum')} but {where} holds "
                     f"{served}. Jellyfin will download it and refuse it with a checksum error. This is "
                     f"what a re-cut release does: build the same version twice and the bytes differ. "
                     f"Publish the next version number instead."
