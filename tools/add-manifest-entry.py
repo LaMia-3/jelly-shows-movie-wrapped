@@ -4,6 +4,9 @@
     tools/add-manifest-entry.py --manifest manifest.json --zip dist/year-in-review_0.1.0.0.zip \
         --repo LaMia-3/jelly-shows-movie-wrapped --tag v0.1.0.0 [--changelog "..."] [--image-url URL]
 
+    tools/add-manifest-entry.py --manifest manifest.json --drop 0.1.0.0
+    tools/add-manifest-entry.py --manifest manifest.json --zip ... --tag v0.1.0.0 --replace
+
 The catalog is a committed file, not a build output: one JSON array holding one plugin object whose
 "versions" list grows by one entry per release. Jellyfin reads the whole list, offers the newest entry
 whose targetAbi it can run, and after downloading a zip compares its MD5 against the entry's checksum.
@@ -12,6 +15,11 @@ That makes two properties worth dying on, and the guards below exist for them:
   * the checksum has to be the MD5 of the exact bytes at sourceUrl, and
   * a published entry is a promise to every server already polling this file, so entries are only ever
     added, never rewritten.
+
+The two flags above are the exceptions, and both exist because releases here get deleted and re-cut while
+the plugin is young. --drop retires an entry whose package no longer exists; --replace rewrites one
+version's entry from a file, for a tag that was released twice and now serves different bytes than the
+catalog promises. Both are manual: CI only ever appends.
 
 Everything identifying the plugin is read out of the meta.json inside the zip, because that is the file
 Jellyfin itself reads once the package is unpacked. Trusting the repository's copy instead is how a
@@ -79,12 +87,54 @@ def write_manifest(path: Path, package: dict, version: str, digest: str, dry_run
         fail(f"{path} does not hold exactly one entry for {version} with checksum {digest}")
 
 
+def drop_version(manifest: Path, version: str, dry_run: bool) -> None:
+    """Remove one advertised version, for when the release behind it has been deleted.
+
+    A published entry is a promise that the package can be downloaded: a server polling this file offers
+    whatever it lists, and a pruned release turns that into a 404 or a checksum mismatch on someone
+    else's machine with nothing pointing back here. Prune the entry in the same breath as the tag.
+    """
+    catalog = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(catalog, list) or not catalog:
+        fail(f"{manifest} is not a catalog I can edit")
+    versions = catalog[0].get("versions") or []
+    target = next((v for v in versions if v.get("version") == version), None)
+    if not target:
+        fail(
+            f"{version} is not advertised in {manifest} "
+            f"(has: {', '.join(v.get('version', '?') for v in versions) or 'nothing'})"
+        )
+    rest = [v for v in versions if v.get("version") != version]
+    if not rest:
+        fail(
+            f"{version} is the only entry, and removing it leaves a catalog that offers nothing. Retiring "
+            "the plugin means deleting its object from manifest.json and the install note from README.md."
+        )
+    catalog[0]["versions"] = rest
+    if dry_run:
+        print(json.dumps(catalog, indent=2, ensure_ascii=False))
+        print(f"\n(dry run: {manifest} not written)", file=sys.stderr)
+        return
+    manifest.write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    written = json.loads(manifest.read_text(encoding="utf-8"))
+    if any(v.get("version") == version for v in written[0]["versions"]):
+        fail(f"{manifest} still advertises {version}")
+    print(f"Dropped {version} (was checksum {target.get('checksum')}) from {manifest}")
+    print(f"  still advertised: {', '.join(v['version'] for v in written[0]['versions'])}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--manifest", required=True, type=Path)
-    ap.add_argument("--zip", required=True, type=Path, help="the package exactly as it was uploaded")
-    ap.add_argument("--repo", required=True, help="owner/name, as GitHub spells it")
-    ap.add_argument("--tag", required=True, help="the tag being released, e.g. v0.1.0.0")
+    ap.add_argument("--zip", type=Path, help="the package exactly as it was uploaded")
+    ap.add_argument("--repo", default="", help="owner/name, as GitHub spells it")
+    ap.add_argument("--tag", default="", help="the tag being released, e.g. v0.1.0.0")
+    ap.add_argument(
+        "--drop",
+        metavar="VERSION",
+        default="",
+        help="remove that version's entry instead of adding one, for a release that has been deleted",
+    )
     ap.add_argument("--changelog", default="", help="defaults to the changelog stamped in the zip")
     ap.add_argument("--image-url", default="", help="sets imageUrl; omitted when the file has none")
     ap.add_argument("--dry-run", action="store_true", help="print the entry, write nothing")
@@ -101,6 +151,12 @@ def main() -> None:
         "the artifact is downloaded under that name",
     )
     args = ap.parse_args()
+
+    if args.drop:
+        drop_version(args.manifest, args.drop, args.dry_run)
+        return 0
+    if not (args.zip and args.repo and args.tag):
+        fail("--zip, --repo and --tag are all needed to advertise a release")
 
     if not args.zip.is_file():
         fail(f"no such package: {args.zip}")
