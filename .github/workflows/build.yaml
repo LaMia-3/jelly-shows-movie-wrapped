@@ -35,16 +35,21 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Said out loud rather than inherited, because the changelog step reads the tag through the API with
+    # this job's token, and a repository default of "no permissions" would silently cost the release its
+    # changelog line. Nothing else here writes.
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.version.outputs.value }}
       zip: ${{ steps.package.outputs.zip }}
       changelog: ${{ steps.changelog.outputs.value }}
     steps:
       # Checked out by commit, not by the ref that triggered the run. A tag can be deleted while its own
-      # build is still queued - tidy-up in the web UI is enough - and then checkout dies with "couldn't
-      # find remote ref refs/tags/v0.1.0.5" for a build that had everything it needed. The commit the
-      # event named cannot go away underneath us, and the changelog step below fetches the tag itself
-      # and already carries on when the tag is not there.
+      # build is still queued - tidy-up in the web UI is enough, and it has happened - and then checkout
+      # dies with "couldn't find remote ref refs/tags/v0.1.0.5" on a build that had everything it needed.
+      # The commit the event named cannot go away underneath us. The changelog step below reads the tag
+      # through the API and carries on when the tag is gone; nothing here needs the tag object locally.
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
@@ -115,27 +120,25 @@ jobs:
               --url "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/manifest.json" \
               --version "${{ steps.version.outputs.value }}"
 
-      # The changelog a user reads in the dashboard is the annotated tag's own message. A checkout of a
-      # tag event has the commit the tag points at and refs/tags/<tag> resolves to that commit, so
-      # %(contents:subject) quietly yields the commit message instead - which is how v0.1.0.0 ended up
-      # advertising "Fix the Pages host..." as its release notes. Asking checkout for tags is not the
-      # answer either: fetch-tags: true makes checkout itself fail on a tag push ("Cannot fetch both
-      # <sha> and refs/tags/<tag> to refs/tags/<tag>"). So fetch the tag object here, and check that it
-      # really is a tag object: a lightweight tag would otherwise pass its commit subject off as release
-      # notes, and a wrong changelog is worse than a plain one that says "Release 0.1.0.1.".
+      # The changelog a user reads in the dashboard is the annotated tag's own message, and the tag object
+      # is not in this working copy: fetching refs/tags/<tag> stores the *peeled commit*, because servers
+      # advertise tags peeled (tested with --depth=1, without it, and with --tags - all three give
+      # "commit"), so git cat-file cannot tell an annotated tag from a lightweight one and
+      # %(contents:subject) hands back the commit subject as somebody's release notes. That is how
+      # v0.1.0.0 advertised "Fix the Pages host..." as its changelog, and it came back for v0.1.0.6 when
+      # the changelog still came from git.
+      #
+      # So the message comes from the API, which reports what the ref points at unpeeled. A lightweight
+      # tag, a tag deleted after it triggered this run, and a token that cannot read the repository all
+      # end the same way: nothing printed, the reason in the log, and a changelog that honestly says
+      # "Release 0.1.0.6." A wrong changelog is worse than a plain one.
       - name: Resolve changelog
         id: changelog
         env:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ steps.version.outputs.value }}
         run: |
-          text=""
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            git fetch --no-tags --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG" >/dev/null 2>&1 || true
-            if [[ "$(git cat-file -t "refs/tags/$TAG" 2>/dev/null)" == tag ]]; then
-              text=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$TAG" | head -1)
-            fi
-          fi
+          text=$(python tools/tag-changelog.py --repo "$GITHUB_REPOSITORY" --tag "$TAG" || true)
           if [[ -z "$text" ]]; then
             echo "No annotated tag message for $TAG; the changelog will read 'Release $VERSION.'"
           fi
