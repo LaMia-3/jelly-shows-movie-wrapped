@@ -9,6 +9,14 @@
     "owner": "Year in Review contributors",
     "versions": [
       {
+        "version": "0.1.0.11",
+        "changelog": "The tab is now Wrapped, in rainbow.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/packages/year-in-review_0.1.0.11.zip",
+        "checksum": "ba4318ec5add2c9e1b2c830a1177ecae",
+        "timestamp": "2026-12-03T16:05:14Z"
+      },
+      {
         "version": "0.1.0.10",
         "changelog": "TV shows are no longer counted as movies, and the shows list has its posters back.",
         "targetAbi": "12.4.0.0",
