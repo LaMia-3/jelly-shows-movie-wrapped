@@ -254,8 +254,18 @@
         return '/' + hash.split('?')[0];
     }
 
+    /* Not offsetParent: it is null for position: fixed, which is exactly what the client header
+       uses, so it would report the visible header as missing. */
     function visible(node) {
-        return !!node && node.offsetParent !== null;
+        if (!node) {
+            return false;
+        }
+        var box = node.getBoundingClientRect();
+        if (box.width <= 0 || box.height <= 0) {
+            return false;
+        }
+        var style = getComputedStyle(node);
+        return style.display !== 'none' && style.visibility !== 'hidden';
     }
 
     /* A link that opens a report has no business sitting over the player, and the full-screen
@@ -309,10 +319,12 @@
 
     /* ------------------------------------------------ injection: the modern header link ---- */
 
+    /* Always the same shape - { node, before } - because an element cannot be distinguished from a
+       descriptor by probing it: elements have .before and .insertBefore of their own. */
     function modernHost() {
         var nav = document.querySelector(MODERN_NAV);
         if (visible(nav)) {
-            return nav;
+            return { node: nav, before: null };
         }
 
         var toolbar = document.querySelector(MODERN_TOOLBAR);
@@ -325,26 +337,26 @@
         var children = toolbar.children;
         for (var i = 0; i < children.length; i++) {
             if (/MuiBox-root/.test(children[i].className || '')) {
-                return { insertBefore: children[i], parentNode: toolbar };
+                return { node: toolbar, before: children[i] };
             }
         }
-        return toolbar;
+        return { node: toolbar, before: null };
     }
 
     function syncHeaderLink(host) {
         if (!state.link) {
             var existing = document.getElementById(LINK_ID);
-            if (existing && existing.parentNode === (host.parentNode || host)) {
+            if (existing && existing.parentNode === host.node) {
                 state.link = existing;
             }
         }
 
         if (!state.link) {
             state.link = makeLink(host);
-            if (host.insertBefore) {
-                host.parentNode.insertBefore(state.link, host.insertBefore);
+            if (host.before) {
+                host.node.insertBefore(state.link, host.before);
             } else {
-                host.appendChild(state.link);
+                host.node.appendChild(state.link);
             }
         }
 
@@ -362,8 +374,7 @@
         // Borrowing the class list of a real MUI button is what makes this look like the rest of
         // the row, icons, padding, hover and theme colours included, without shipping a copy of
         // emotion's generated CSS. An <a> rather than a <button> because the neighbours are links.
-        var scope = host.parentNode || host;
-        var neighbour = scope.querySelector && scope.querySelector('a.MuiButton-root');
+        var neighbour = host.node.querySelector('a.MuiButton-root');
         link.className = neighbour
             ? neighbour.className
             : 'MuiButtonBase-root MuiButton-root MuiButton-text MuiButton-textInherit MuiButton-sizeMedium MuiButton-colorInherit';
@@ -452,8 +463,6 @@
     }
 
     /* ------------------------------------------- injection: the legacy tab, old clients ---- */
-
-    function makeButton(index) {
 
     function makeButton(index) {
         // Built as markup because the tab buttons are custom-element upgrades ("is=emby-button"),

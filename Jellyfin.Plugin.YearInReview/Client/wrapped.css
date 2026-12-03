@@ -1,10 +1,70 @@
 /*
- * Jellyfin Year in Review - home tab styles.
+ * Jellyfin Year in Review - styles for the report and the layer it opens in.
  *
- * The panel itself is the client's own .tabContent.pageTabContent, so visibility, page padding and
- * the safe-area insets under the header come from jellyfin-web. Only the inside is styled here, and
- * colours follow the active Jellyfin theme where a variable exists, so a light theme stays legible.
+ * On the legacy layout the panel is the client's own .tabContent.pageTabContent, so page padding and
+ * the safe-area insets under the header come from jellyfin-web. On the modern layout the report is
+ * shown in .wrOverlay, which has to supply that frame itself. Colours follow the active Jellyfin
+ * theme wherever a variable exists, so a light theme stays legible.
  */
+
+/* --------------------------------------------------------------- the report layer ---- */
+
+.wrOverlay {
+    position: fixed;
+    top: var(--wrOverlayTop, 0);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    background: var(--backgroundColor, #101010);
+    color: var(--primaryTextColor, #fff);
+}
+
+.wrOverlayBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1em;
+    flex: 0 0 auto;
+    padding: .6em 1.25em;
+    border-bottom: 1px solid var(--borderColor, rgba(255, 255, 255, .1));
+    padding-top: calc(.6em + env(safe-area-inset-top, 0px));
+}
+
+.wrOverlayTitle {
+    font-size: 1.05em;
+    font-weight: 600;
+}
+
+.wrOverlayClose {
+    background: var(--buttonBackground, rgba(255, 255, 255, .1));
+    color: inherit;
+    border: 1px solid var(--borderColor, rgba(255, 255, 255, .16));
+    border-radius: 1.4em;
+    padding: .4em 1.1em;
+    font: inherit;
+    cursor: pointer;
+}
+
+.wrOverlayClose:hover,
+.wrOverlayClose:focus-visible {
+    background: var(--buttonBackgroundHover, rgba(255, 255, 255, .18));
+}
+
+.wrOverlayScroll {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* The layer scrolls itself, so the page behind must not scroll as well. */
+body.wrOverlayOpen {
+    overflow: hidden;
+}
+
+/* ------------------------------------------------------------------- report inside ---- */
 
 .wrInner {
     max-width: 64rem;
@@ -462,4 +522,18 @@
     .wrHero {
         padding: 1.25em 1em;
     }
+
+    .wrOverlayBar {
+        padding-left: 1em;
+        padding-right: 1em;
+    }
+}
+
+/*
+ * The link in the modern header borrows the class list of its MUI neighbours, which covers size and
+ * colour. This only keeps a two-word label from wrapping into a sliver on narrow toolbars.
+ */
+#wrHeaderLink {
+    white-space: nowrap;
+    text-transform: none;
 }
