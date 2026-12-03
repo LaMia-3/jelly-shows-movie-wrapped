@@ -40,7 +40,24 @@ jobs:
       zip: ${{ steps.package.outputs.zip }}
       changelog: ${{ steps.changelog.outputs.value }}
     steps:
+      # Checked out by commit, not by the ref that triggered the run. A tag can be deleted while its own
+      # build is still queued - tidy-up in the web UI is enough - and then checkout dies with "couldn't
+      # find remote ref refs/tags/v0.1.0.5" for a build that had everything it needed. The commit the
+      # event named cannot go away underneath us, and the changelog step below fetches the tag itself
+      # and already carries on when the tag is not there.
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      # Nothing else would notice a client script that does not parse. The plugin serves it as an embedded
+      # resource with HTTP 200, the right content type and the exact bytes that were packaged, so the only
+      # symptom is a report tab that never appears, on every user's screen, with a clean server log. One
+      # was committed while another process was still writing it and reached a release that way.
+      - name: Check the client scripts parse
+        run: |
+          for f in "$PROJECT"/Client/*.js; do
+            node --check "$f" || { echo "::error::$f does not parse"; exit 1; }
+          done
 
       # manifest.json is a committed file, so a hand-edit can break it in a way that only ever shows up
       # as an empty plugin list on somebody else's server. Every push checks its shape; the URLs are

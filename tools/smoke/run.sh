@@ -50,6 +50,20 @@ expect_contains() {
     fi
 }
 
+NODE_IMAGE=${NODE_IMAGE:-node:22-alpine}
+# The parser has to be someone's job, because nothing else notices. A client script with a syntax error
+# is served with HTTP 200, the right content type and the exact bytes that were packaged: the entry just
+# never appears and the server log stays clean. One was committed half-written and shipped that way.
+check_js() { # <label> <file>
+    if docker run --rm -i "$NODE_IMAGE" sh -c 'cat > /candidate.js && node --check /candidate.js' < "$2" 2>"$WORK/js.err"; then
+        printf '  ok    %s\n' "$1"
+    else
+        sed 's/^/        /' "$WORK/js.err" | grep -v '^ *$' | head -5
+        printf '  FAIL  %s\n' "$1"
+        fails=$((fails + 1))
+    fi
+}
+
 # --- stub Jellystat -------------------------------------------------------
 # Answers /api/getLibraries (what TestConnection calls) and /api/getUserHistory (paged), in the
 # field names Jellystat's activity view uses. Seven rows, so a small page size exercises paging.
@@ -145,6 +159,12 @@ http.createServer((req, res) => {
 }).listen(3001, () => console.log('stub jellystat on 3001'));
 STUB
 
+step 'scripts parse'
+for f in "$ROOT"/Jellyfin.Plugin.YearInReview/Client/*.js; do
+    check_js "$(basename "$f") parses" "$f"
+done
+check_js 'the jellystat stub parses' "$WORK/jellystat_stub.mjs"
+
 docker network create jwr-net >/dev/null 2>&1 || true
 docker rm -f jwr-stub jwr-smoke >/dev/null 2>&1
 docker run -d --name jwr-stub --network jwr-net --network-alias jellystat \
@@ -153,8 +173,20 @@ docker run -d --name jwr-stub --network jwr-net --network-alias jellystat \
 # --- fresh Jellyfin with the freshly built plugin -------------------------
 rm -rf "$WORK/config"
 mkdir -p "$WORK/config/plugins/year-in-review" "$WORK/media"
-if [ ! -f "$ROOT/dist/publish/Jellyfin.Plugin.YearInReview.dll" ]; then
+DLL="$ROOT/dist/publish/Jellyfin.Plugin.YearInReview.dll"
+if [ ! -f "$DLL" ]; then
     echo "no build found; run ./build.sh first" >&2
+    exit 1
+fi
+# This script tests whatever is in dist/publish rather than building, so an old build quietly passes for
+# a new one - and a run that failed on code that had already been fixed is worse than no run at all.
+# (It has to stay a separate step from the build: the build runs in a container, this one needs the
+# Docker daemon and a browser-shaped view of a real server.)
+stale=$(find "$ROOT/Jellyfin.Plugin.YearInReview" \
+    \( -name '*.cs' -o -name '*.js' -o -name '*.css' -o -name '*.csproj' \) -newer "$DLL" | head -3)
+if [ -n "$stale" ]; then
+    echo 'the build in dist/publish is older than this source - run ./build.sh:' >&2
+    printf '  %s\n' $stale >&2
     exit 1
 fi
 cp "$ROOT"/dist/publish/Jellyfin.Plugin.YearInReview.{dll,pdb,deps.json} \
@@ -240,6 +272,14 @@ expect 'script serves' "$(code -H "$HDR" "$J/YearInReview/Client/Script")" '200'
 expect 'styles serve' "$(code -H "$HDR" "$J/YearInReview/Client/Styles")" '200'
 ETAG=$(curl -s -o /dev/null -D - -H "$HDR" "$J/YearInReview/Client/Script" | grep -i '^etag:' | tr -d '\r' | cut -d' ' -f2)
 expect 'asset is etagged' "$([ -n "$ETAG" ] && echo yes || echo no)" 'yes'
+# Parsed from the served bytes, not the file on disk: what matters is what the browser is handed. The
+# source check above would catch the same mistake earlier; this one catches a stale or mis-embedded
+# resource, which is the failure that shows up as a report tab nobody can find.
+# Redirection rather than curl -o: the curl on this shell is the MinGW build, and it reads the
+# /d/... path bash uses as D:\d\..., so the file lands somewhere else and the check below has nothing
+# to read. Bash opens the file itself when the shell does the redirecting.
+curl -s -H "$HDR" "$J/YearInReview/Client/Script" > "$WORK/served-script.js"
+check_js 'the served script parses' "$WORK/served-script.js"
 expect 'etag round trip is a 304' "$(curl -s -o /dev/null -w '%{http_code}' -H "$HDR" -H "If-None-Match: $ETAG" "$J/YearInReview/Client/Script")" '304'
 
 step 'status while Jellystat is unconfigured'

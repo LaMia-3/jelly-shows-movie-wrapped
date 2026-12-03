@@ -115,7 +115,11 @@ public class YearInReviewController : ControllerBase
             _logger.LogError(ex, "Year in Review failed to build a report for {User}", caller.UserName);
             return Error(
                 StatusCodes.Status500InternalServerError,
-                "The report could not be built. The server log has the details.");
+                // The exception's type name is in the notice because "could not be built" covers both
+                // "your Jellystat is unreachable" and "this plugin met a shape it did not expect", and the
+                // person reading it cannot tell those apart. The message itself stays out of the response:
+                // exception messages quote connection strings and paths, and this text reaches a browser.
+                $"The report could not be built ({ex.GetType().Name}). The server log has the details.");
         }
     }
 
