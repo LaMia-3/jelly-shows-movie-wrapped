@@ -565,8 +565,12 @@ public static class ReportAggregator
                 var entry = list[i];
                 result.Add(new WrappedTopItem
                 {
-                    // Only link items that actually exist; a deleted item has no page to open.
-                    ItemId = entry.Resolved?.Id.ToString("N", CultureInfo.InvariantCulture),
+                    // Only link items that actually exist; a deleted item has no page to open. A show
+                    // links to its series, which is the page the card's artwork came from.
+                    ItemId = entry.Resolved is null
+                        ? null
+                        : (isSeries ? entry.Resolved.ImageItemId : entry.Resolved.Id)
+                            .ToString("N", CultureInfo.InvariantCulture),
                     Name = entry.Name,
                     Hours = Round(entry.Seconds),
                     Plays = entry.Plays,
@@ -574,10 +578,12 @@ public static class ReportAggregator
                     Genres = entry.Resolved?.Genres is { Count: > 0 } g ? [.. g] : [],
                     EpisodesWatched = isSeries ? entry.Children : null,
                     // Relative, no leading slash: the browser resolves it against wherever the web
-                    // client is mounted, which is also where the image service is.
+                    // client is mounted, which is also where the image service is. Asked of the
+                    // series, because that is where the poster is; asked of an episode it 404s and the
+                    // card renders a question mark.
                     ImagePath = entry.Resolved is null
                         ? null
-                        : $"Items/{entry.Resolved.Id:N}/Images/Primary?fillWidth=320&fillHeight=480&quality=80&format=webp"
+                        : $"Items/{entry.Resolved.ImageItemId:N}/Images/Primary?fillWidth=320&fillHeight=480&quality=80&format=webp"
                 });
             }
 
