@@ -268,6 +268,24 @@
         return style.display !== 'none' && style.visibility !== 'hidden';
     }
 
+    /* Puts the tab's word in a span of its own.
+
+       The rainbow lives on that span rather than on the entry, because a colour declared on the entry
+       loses to the client: jellyfin-web paints hover and active-tab colours with rules that match the
+       button, and a rule matching the element always beats an inherited colour. Nothing but wrapped.css
+       matches the span, so the word keeps its gradient in both header layouts. */
+    function setLabel(container, text) {
+        var span = container.querySelector(':scope > .wrLabel');
+        if (!span) {
+            container.textContent = '';
+            span = el('span', 'wrLabel');
+            container.appendChild(span);
+        }
+        if (span.textContent !== text) {
+            span.textContent = text;
+        }
+    }
+
     /* A link that opens a report has no business sitting over the player, and the full-screen
        player route keeps its AppBar in the DOM even though it renders no toolbar buttons. */
     function inPlayer() {
@@ -277,7 +295,9 @@
     /* ---------------------------------------------------------- injection: both modes ---- */
 
     function label() {
-        return (state.status && state.status.tabLabel) || 'Review';
+        /* The word the server would have used. Status answers for the label normally, and says
+           Wrapped when the setting is empty; this is only for the moment before the first answer. */
+        return (state.status && state.status.tabLabel) || 'Wrapped';
     }
 
     function sync() {
@@ -360,10 +380,7 @@
             }
         }
 
-        var text = label();
-        if (state.link.textContent !== text) {
-            state.link.textContent = text;
-        }
+        setLabel(state.link, label());
     }
 
     function makeLink(host) {
@@ -378,7 +395,7 @@
         link.className = neighbour
             ? neighbour.className
             : 'MuiButtonBase-root MuiButton-root MuiButton-text MuiButton-textInherit MuiButton-sizeMedium MuiButton-colorInherit';
-        link.textContent = label();
+        setLabel(link, label());
 
         // The href is the page it is already on, so a click that somehow misses this handler - a
         // re-render that swaps the node and drops the listener, say - changes nothing instead of
@@ -472,7 +489,7 @@
         holder.innerHTML = '<button type="button" is="emby-button" class="' + TAB_BUTTON + ' wrTabButton" data-index="' + index + '">'
             + '<div class="emby-button-foreground"></div></button>';
         var button = holder.firstChild;
-        button.querySelector('.emby-button-foreground').textContent = label();
+        setLabel(button.querySelector('.emby-button-foreground'), label());
         return button;
     }
 

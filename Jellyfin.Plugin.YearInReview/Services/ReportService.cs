@@ -122,7 +122,9 @@ public sealed class ReportService : IReportService
             Unlocked = window.IsOpen,
             Year = window.ReportYear,
             Years = years,
-            TabLabel = config.TabLabel,
+            // A blank setting means the default, not an empty tab: the client would have to invent a
+            // word of its own, and then the settings page and the header would disagree about which.
+            TabLabel = string.IsNullOrWhiteSpace(config.TabLabel) ? WrappedStatus.DefaultTabLabel : config.TabLabel,
             OpensUtc = ToUtc(window.OpensLocal),
             ClosesUtc = window.ClosesLocal is { } closes ? ToUtc(closes) : null,
             IsAdmin = user.IsAdministrator,

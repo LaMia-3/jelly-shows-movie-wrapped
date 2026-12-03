@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Jellyfin.Plugin.YearInReview.Configuration;
@@ -42,6 +43,7 @@ internal static class Program
         WireShapeTests();
         DashboardTests();
         VisibilityTests();
+        ClientLabelTests();
 
         Console.WriteLine();
         Console.WriteLine(_failures == 0
@@ -290,6 +292,105 @@ internal static class Program
             new RequestUser(Guid.Empty, "viewer", false), SeasonConfig(), shut, out _));
         Check("off-season an administrator keeps the preview", access.IsVisible(
             new RequestUser(Guid.Empty, "root", true), SeasonConfig(), shut, out _));
+    }
+
+    /// <summary>
+    /// The entry in the header, which is a word painted by CSS rather than a value from the server.
+    ///
+    /// Two ways it went wrong that no C# assertion would notice. A label written straight onto the button
+    /// is coloured by jellyfin-web's own hover and active-tab rules, which match the button and always
+    /// beat an inherited colour, so the word stays plain exactly when a person looks at it. And a
+    /// background that does not repeat runs out of tile half way along the animation, because
+    /// background-clip:text paints only the glyphs a background actually reaches, so a word loses its
+    /// first letters for half of every cycle. Asserted against the shipped text of the two client files,
+    /// since nothing here can run a browser.
+    /// </summary>
+    private static void ClientLabelTests()
+    {
+        Section("the word in the header");
+
+        Check("the tab is called Wrapped", WrappedStatus.DefaultTabLabel == "Wrapped", WrappedStatus.DefaultTabLabel);
+
+        var js = ClientFile("wrapped.js");
+        var css = ClientFile("wrapped.css");
+
+        Check("the word goes in a span of its own", js.Contains("el('span', 'wrLabel')"));
+        Check("the modern entry gets the span", js.Contains("setLabel(link") && js.Contains("setLabel(state.link"));
+        Check("the legacy tab gets the span", js.Contains("setLabel(button.querySelector"));
+        Check("nothing paints the label onto the entry itself",
+            !js.Contains("link.textContent = label()") && !js.Contains("state.link.textContent = text"));
+
+        // The invisible-word failure: transparent letters with no gradient promised underneath them.
+        Check("transparent letters sit inside the guard that promises a gradient",
+            !StripSupports(css).Contains("color: transparent", StringComparison.Ordinal));
+        Check("the guard asks for the feature it uses",
+            css.Contains("@supports ((-webkit-background-clip: text) or (background-clip: text))"));
+
+        // The missing-letters failure: a layer that slides off the glyphs mid-animation.
+        Check("the layers repeat rather than run out",
+            css.Contains("background-repeat: repeat-x")
+                && !css.Contains("background-repeat: no-repeat", StringComparison.Ordinal));
+        Check("one pass moves exactly one tile", css.Contains("166.667%"));
+
+        Check("the shine can be stilled", css.Contains("prefers-reduced-motion"));
+        Check("the colour can be given up for contrast", css.Contains("prefers-contrast"));
+    }
+
+    /// <summary>Read a shipped client file, walking up from wherever the harness happens to be running.</summary>
+    private static string ClientFile(string name)
+    {
+        foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+        {
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            {
+                var path = Path.Combine(dir.FullName, "Jellyfin.Plugin.YearInReview", "Client", name);
+                if (File.Exists(path))
+                {
+                    return File.ReadAllText(path);
+                }
+            }
+        }
+
+        throw new FileNotFoundException($"no Client/{name} above the directory the harness started in", name);
+    }
+
+    /// <summary>The stylesheet with every @supports block cut out, so a rule can be asked whether it is outside one.</summary>
+    private static string StripSupports(string css)
+    {
+        var remaining = css;
+        var open = remaining.IndexOf("@supports", StringComparison.Ordinal);
+        while (open >= 0)
+        {
+            var brace = remaining.IndexOf('{', open);
+            if (brace < 0)
+            {
+                break;
+            }
+
+            var depth = 0;
+            var close = brace;
+            for (; close < remaining.Length; close++)
+            {
+                if (remaining[close] == '{')
+                {
+                    depth++;
+                }
+                else if (remaining[close] == '}' && --depth == 0)
+                {
+                    break;
+                }
+            }
+
+            if (depth != 0)
+            {
+                break;
+            }
+
+            remaining = string.Concat(remaining.AsSpan(0, open), remaining.AsSpan(close + 1));
+            open = remaining.IndexOf("@supports", StringComparison.Ordinal);
+        }
+
+        return remaining;
     }
 
     /// <summary>Who the tab appears to, which is a different question from the dashboard.</summary>

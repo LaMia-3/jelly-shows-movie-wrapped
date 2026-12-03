@@ -47,7 +47,7 @@
         unlocked: true,
         year: 2025,
         years: [2025, 2024, 2023],
-        tabLabel: '2025 Review',
+        tabLabel: 'Wrapped',
         opensUtc: '2025-12-26T17:00:00+00:00',
         closesUtc: '2026-01-31T23:59:59+00:00',
         isAdmin: true,

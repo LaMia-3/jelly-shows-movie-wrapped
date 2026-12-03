@@ -537,3 +537,92 @@ body.wrOverlayOpen {
     white-space: nowrap;
     text-transform: none;
 }
+
+/*
+ * The word itself carries the colour: a wide rainbow behind transparent letters, with one white shine
+ * crossing it per pass. It lives on the span wrapped.js puts inside the entry, in both header layouts,
+ * rather than on the entry: jellyfin-web colours hover and the active tab with rules that match the
+ * button or link, and those would win over a colour declared here and leave the word plain white
+ * exactly when a person is looking at it. Only this rule matches the span.
+ *
+ * All of it sits inside @supports on purpose. Were background-clip:text unavailable, the declaration
+ * order would leave color:transparent with no gradient showing through the letters, which is a tab
+ * nobody can read; out of the block the word keeps Jellyfin's own colour, which is both the old look
+ * and a correct one.
+ */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    .wrLabel {
+        background-image:
+            linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, .92) 50%, transparent 58%),
+            linear-gradient(100deg, #ff6b85, #ff9f4d, #ffd93d, #43dd8a, #56b9ff, #a78bfa, #ff6b85);
+        background-size: 250% 100%, 250% 100%;
+        background-position: 166.667% 0, 166.667% 0;
+
+        /* Both layers repeat, and that is load-bearing rather than tidy. With background-clip:text the
+           letters are painted only where a background reaches them, so a single non-repeating layer
+           animates words with their first or last letters missing once it slides past the edge. The top
+           layer is mostly transparent on purpose: its gaps show the rainbow under it, and only the
+           bottom layer has to cover the word at every frame. */
+        background-repeat: repeat-x;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+
+        /* Shadows the letters instead of a box behind them, which is what keeps the yellow and the
+           mint readable on a light theme, where those two run short of contrast on their own. */
+        filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .45));
+        animation: wrRainbow 7.5s linear infinite;
+    }
+
+    /* Colour cannot answer a hover here: the client paints its hover wash with currentColor, which for
+       the entry is whatever the theme says, not this gradient. What the word does instead when someone
+       points at it, tabs onto it, or is already on it, is run its shine. */
+    #wrHeaderLink:hover .wrLabel,
+    #wrHeaderLink:focus-visible .wrLabel,
+    .wrTabButton:hover .wrLabel,
+    .wrTabButton:focus-visible .wrLabel,
+    .emby-tab-button-active .wrLabel,
+    [aria-current="page"] .wrLabel {
+        animation-duration: 2.8s;
+    }
+}
+
+/*
+ * One full pass of one tile, so the loop has no seam: the rainbow ends on the colour it starts with
+ * and the shine has crossed once.
+ *
+ * A percentage background-position is not a distance - it places that fraction of the image against
+ * that fraction of the space left over after the image, so with a 250% wide tile, moving one whole
+ * tile means 250 / (250 - 100) = 166.667%. Both layers are the same width, so one pair of positions
+ * keeps the shine welded to the colour under it.
+ */
+@keyframes wrRainbow {
+    from {
+        background-position: 166.667% 0, 166.667% 0;
+    }
+
+    to {
+        background-position: 0 0, 0 0;
+    }
+}
+
+/* Standing still, still rainbow: parked where the word runs warm into cool. */
+@media (prefers-reduced-motion: reduce) {
+    .wrLabel {
+        animation: none;
+        background-position: 18% 0, 18% 0;
+    }
+}
+
+/* Rainbow letters are decoration first and text second, so anyone who has asked for contrast gets
+   the plain word back rather than an argument with a gradient. */
+@media (prefers-contrast: more) {
+    .wrLabel {
+        background-image: none;
+        -webkit-background-clip: border-box;
+        background-clip: border-box;
+        color: inherit;
+        filter: none;
+        animation: none;
+    }
+}

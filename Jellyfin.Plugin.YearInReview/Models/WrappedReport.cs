@@ -191,7 +191,16 @@ public sealed class WrappedStatus
     public List<int> Years { get; set; } = [];
 
     /// <summary>Gets the tab label.</summary>
-    public string TabLabel { get; set; } = "Review";
+    public string TabLabel { get; set; } = DefaultTabLabel;
+
+    /// <summary>
+    /// Text on the header entry when the administrator has left the setting empty.
+    /// </summary>
+    /// <remarks>
+    /// Named because three places need the same word: this model, the status builder that fills it in
+    /// for a blank setting, and the client, which answers before the first status arrives.
+    /// </remarks>
+    public const string DefaultTabLabel = "Wrapped";
 
     /// <summary>Gets when the current or next window opens, for the countdown.</summary>
     public DateTimeOffset? OpensUtc { get; set; }

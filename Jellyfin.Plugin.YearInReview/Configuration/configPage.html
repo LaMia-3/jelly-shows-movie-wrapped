@@ -215,9 +215,10 @@
 
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="jiurTabLabel">Tab label</label>
-                            <input id="jiurTabLabel" type="text" is="emby-input" maxlength="18" />
+                            <input id="jiurTabLabel" type="text" is="emby-input" maxlength="18" placeholder="Wrapped" />
                             <div class="fieldDescription">
-                                Appears in the home tab strip next to Movies and TV. Leave empty for "Review".
+                                Appears in the home tab strip next to Movies and TV, in rainbow. Leave
+                                empty for "Wrapped".
                                 Long labels push the built-in tabs off screen on a phone.
                             </div>
                         </div>
@@ -577,7 +578,7 @@
                         // answers for the caller, who is an administrator by definition on this page, so the
                         // half of the sentence about everybody else comes from the settings beside it.
                         function describeState(status) {
-                            var label = status.tabLabel || 'Review';
+                            var label = status.tabLabel || 'Wrapped';
                             var adminsOutside = !!(config && (config.showToAdministratorsOutsideWindow || config.adminOnly));
                             var opens = formatDate(status.opensUtc);
                             var closes = formatDate(status.closesUtc);
