@@ -9,6 +9,14 @@
     "owner": "Year in Review contributors",
     "versions": [
       {
+        "version": "0.1.0.9",
+        "changelog": "The tab is now injected into /web/, the page a browser actually asks for.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/packages/year-in-review_0.1.0.9.zip",
+        "checksum": "aa2d78f89184063030deaa6d2d904390",
+        "timestamp": "2026-12-03T15:15:18Z"
+      },
+      {
         "version": "0.1.0.8",
         "changelog": "The settings page now says why the tab is hidden, in the plugin's own words.",
         "targetAbi": "12.4.0.0",
