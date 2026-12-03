@@ -9,6 +9,14 @@
     "owner": "Year in Review contributors",
     "versions": [
       {
+        "version": "0.1.0.6",
+        "changelog": "Release 0.1.0.6.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/packages/year-in-review_0.1.0.6.zip",
+        "checksum": "366e85b20221f3f2bf4e163321435db4",
+        "timestamp": "2026-12-03T05:38:27Z"
+      },
+      {
         "version": "0.1.0.4",
         "changelog": "Year in Review 0.1.0.4",
         "targetAbi": "12.4.0.0",
