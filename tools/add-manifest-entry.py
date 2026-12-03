@@ -264,8 +264,8 @@ def main() -> None:
         fail(
             f"{version} is already in {args.manifest} (has: {', '.join(map(str, known))}) but with a "
             f"different package: existing checksum {existing.get('checksum')}, these bytes {digest}. "
-            "A published entry is a promise to servers polling this file: bump the version instead of "
-            "re-releasing a number that is already advertised."
+            "A published entry is a promise to servers polling this file. If this tag was released twice "
+            f"and the catalog must follow, re-run with --replace; otherwise bump the version."
         )
     for other in versions:
         if other.get("checksum") == digest:
