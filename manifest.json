@@ -9,6 +9,14 @@
     "owner": "Year in Review contributors",
     "versions": [
       {
+        "version": "0.1.0.8",
+        "changelog": "The settings page now says why the tab is hidden, in the plugin's own words.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/packages/year-in-review_0.1.0.8.zip",
+        "checksum": "b3e04083d28257026bbb7a2b320f4c8e",
+        "timestamp": "2026-12-03T14:39:45Z"
+      },
+      {
         "version": "0.1.0.7",
         "changelog": "Report counts that count: an empty failure list no longer reads as a failure.",
         "targetAbi": "12.4.0.0",
