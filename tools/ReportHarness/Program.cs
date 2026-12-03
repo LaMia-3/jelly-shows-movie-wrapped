@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
 using Jellyfin.Plugin.YearInReview.Configuration;
 using Jellyfin.Plugin.YearInReview.Jellystat;
 using Jellyfin.Plugin.YearInReview.Models;
@@ -33,6 +34,7 @@ internal static class Program
         CalendarTests();
         AggregatorTests();
         FilterTests();
+        WireShapeTests();
         DashboardTests();
         VisibilityTests();
 
@@ -409,6 +411,125 @@ internal static class Program
         };
 
     /* ------------------------------------------------------------------ assertions ---- */
+
+    /// <summary>
+    /// Reads JSON in the shape Jellystat's Node/knex stack actually puts on the wire. Written because a
+    /// real install failed with "The JSON value could not be converted to System.Int64. Path:
+    /// $.results[0].Id": the row id is a text column, this plugin had declared it a long, and six users
+    /// lost their year to a field the plugin never reads. Those scalars are now read tolerantly, and
+    /// nothing this plugin ignores is declared at all.
+    /// </summary>
+    private static void WireShapeTests()
+    {
+        Section("reading Jellystat's real JSON shapes");
+
+        var payload = """
+        {
+          "current_page": "1",
+          "pages": 1,
+          "size": "500",
+          "sort": "ActivityDateInserted",
+          "desc": true,
+          "results": [
+            { "Id": "1735689600000-a1b2", "IsPaused": false,
+              "UserId": "6f2a4e1c-0000-0000-0000-000000000001", "UserName": "mia",
+              "Client": "Jellyfin Web", "DeviceName": "Chrome",
+              "NowPlayingItemId": "11111111-1111-1111-1111-111111111111",
+              "NowPlayingItemName": "Dune", "SeriesName": null, "EpisodeId": null,
+              "PlaybackDuration": "7180", "ActivityDateInserted": "2025-03-01T20:15:00.000Z",
+              "PlayMethod": "DirectPlay", "EpisodeNumber": null, "SeasonNumber": null,
+              "FullName": "Dune" },
+            { "Id": null, "IsPaused": 0,
+              "NowPlayingItemId": "33333333-3333-3333-3333-333333333331",
+              "NowPlayingItemName": "Good News About Hell", "SeriesName": "Severance",
+              "EpisodeId": "33333333-3333-3333-3333-333333333331",
+              "PlaybackDuration": 2700.50, "ActivityDateInserted": "2025-03-03 18:00:00",
+              "EpisodeNumber": "1", "SeasonNumber": "1",
+              "FullName": "Severance : S1E1 - Good News About Hell" },
+            { "Id": 42, "NowPlayingItemName": { "unexpected": "structure" },
+              "PlaybackDuration": "not-a-number", "ActivityDateInserted": null },
+            { "Id": "7", "NowPlayingItemName": "Unfinished",
+              "PlaybackDuration": null, "ActivityDateInserted": "garbage",
+              "NowPlayingItemId": "not-even-a-guid" }
+          ]
+        }
+        """;
+
+        JellystatHistoryPage? page = null;
+        var threw = false;
+        try
+        {
+            page = System.Text.Json.JsonSerializer.Deserialize<JellystatHistoryPage>(payload, TolerantJson.Options);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"        {ex.Message}");
+            threw = true;
+        }
+
+        Check("a page in Jellystat's own shapes deserializes", !threw && page is not null);
+        if (page is null)
+        {
+            return;
+        }
+
+        Check("paging hints quoted from the query string still read as numbers",
+            page.CurrentPage == 1 && page.Size == 500 && page.Pages == 1,
+            $"{page.CurrentPage}/{page.Size}/{page.Pages}");
+        Check("every row on the page binds, including the nonsense ones", page.Results.Length == 4);
+
+        var rows = page.Results
+            .Select(element => element.Deserialize<JellystatActivityRow>(TolerantJson.Options))
+            .Where(row => row is not null)
+            .ToList();
+        Check("no row throws when bound one at a time", rows.Count == 4, rows.Count);
+
+        var movie = rows[0]!;
+        Check("a text row id is simply not our business", movie.UserId == "6f2a4e1c-0000-0000-0000-000000000001");
+        Check("a bigint duration arriving as a string is read as seconds", Close(movie.PlaybackDuration ?? 0, 7180, 0.001),
+            movie.PlaybackDuration);
+        Check("an ISO timestamp with an offset is honoured", movie.Timestamp(0) == new DateTimeOffset(2025, 3, 1, 20, 15, 0, TimeSpan.Zero),
+            movie.Timestamp(0)?.ToString("o", CultureInfo.InvariantCulture));
+
+        var episode = rows[1]!;
+        Check("a fractional duration reads", Close(episode.PlaybackDuration ?? 0, 2700.5, 0.001), episode.PlaybackDuration);
+        Check("0 for a boolean reads as false", episode.IsPaused == false, episode.IsPaused);
+        Check("a season and episode quoted as strings read as numbers",
+            episode.SeasonNumber == 1 && episode.EpisodeNumber == 1,
+            $"S{episode.SeasonNumber}E{episode.EpisodeNumber}");
+        Check("a timestamp with no offset is UTC, not the server's zone",
+            episode.Timestamp(0) == new DateTimeOffset(2025, 3, 3, 18, 0, 0, TimeSpan.Zero),
+            episode.Timestamp(0)?.ToString("o", CultureInfo.InvariantCulture));
+        Check("the composed name is what a viewer would recognise", episode.DisplayName() == "Severance : S1E1 - Good News About Hell",
+            episode.DisplayName());
+
+        var nonsense = rows[2]!;
+        Check("a structure where a string belongs yields no name rather than an exception",
+            nonsense.NowPlayingItemName is null, nonsense.NowPlayingItemName);
+        Check("an unparsable duration means no duration, not zero watched", nonsense.PlaybackDuration is null,
+            nonsense.PlaybackDuration);
+        Check("a row with no timestamp is not silently dated to the epoch", nonsense.Timestamp(0) is null);
+
+        var unanchored = rows[3]!;
+        Check("an unparseable timestamp is reported as absent", unanchored.Timestamp(0) is null);
+        Check("an item id that is not a Guid resolves to nothing", unanchored.ItemId() is null);
+        Check("a row with nothing on it still has a name to show", unanchored.DisplayName() == "Unfinished",
+            unanchored.DisplayName());
+
+        Section("rows that watch nothing do not bend a report");
+        var readable = rows.OfType<JellystatActivityRow>().Where(r => r.Timestamp(0) is not null).ToList();
+        Check("the two dated rows are the only ones a report can use", readable.Count == 2, readable.Count);
+
+        var built = Build(readable, WindowConfig());
+        Check("they make a report counting one film and one episode",
+            built.Totals.MoviesWatched == 1 && built.Totals.EpisodesWatched == 1,
+            $"{built.Totals.MoviesWatched} films, {built.Totals.EpisodesWatched} episodes");
+        Check("a string bigint and a fractional one add up to the same seconds",
+            built.Totals.TotalSeconds == 9880, built.Totals.TotalSeconds);
+        Check("the movies and shows split by what Jellyfin says the item is",
+            Close(built.Totals.MovieHours, 2.0, 0.02) && Close(built.Totals.ShowHours, 0.75, 0.06),
+            $"{built.Totals.MovieHours:0.00} film / {built.Totals.ShowHours:0.00} shows");
+    }
 
     private static void Section(string title) => Console.WriteLine($"\n-- {title}");
 

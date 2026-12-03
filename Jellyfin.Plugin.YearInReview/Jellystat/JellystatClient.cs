@@ -48,11 +48,10 @@ public sealed class JellystatClient : IJellystatClient, IDisposable
     private const string HistoryPath = "/api/getUserHistory";
     private const string ProbePath = "/api/getLibraries";
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        // Jellystat's bigint columns arrive as JSON strings.
-        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString
-    };
+    // How much of an unreadable response to quote in the log. Enough to see the field that broke it.
+    private const int SnippetChars = 400;
+
+    private static readonly JsonSerializerOptions JsonOptions = TolerantJson.Options;
 
     private readonly ILogger<JellystatClient> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -93,6 +92,7 @@ public sealed class JellystatClient : IJellystatClient, IDisposable
         var pageSize = config.JellystatPageSize;
         var maxPages = config.MaxHistoryPages;
         var rows = new List<JellystatActivityRow>();
+        var unreadable = 0;
 
         for (var page = 1; page <= maxPages; page++)
         {
@@ -115,21 +115,66 @@ public sealed class JellystatClient : IJellystatClient, IDisposable
                     $"Jellystat returned {(int)response.StatusCode} for user history: {body}");
             }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            var result = await JsonSerializer.DeserializeAsync<JellystatHistoryPage>(stream, JsonOptions, cancellationToken)
-                .ConfigureAwait(false);
+            // Buffered, so that a response this build cannot read gets quoted in the log instead of
+            // leaving a byte position as the only clue about someone's missing year.
+            var payload = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            JellystatHistoryPage? result;
+            try
+            {
+                result = JsonSerializer.Deserialize<JellystatHistoryPage>(payload, JsonOptions);
+            }
+            catch (JsonException ex)
+            {
+                throw new JellystatException(
+                    response.StatusCode,
+                    $"Jellystat returned a history page this build could not read ({ex.Message}). It began with: {Snippet(payload)}");
+            }
 
             if (result is null || result.Results.Length == 0)
             {
                 break;
             }
 
-            rows.AddRange(result.Results);
+            // One row at a time. A single row that makes no sense is worth a warning, not a lost year.
+            foreach (var element in result.Results)
+            {
+                JellystatActivityRow? row;
+                try
+                {
+                    row = element.Deserialize<JellystatActivityRow>(JsonOptions);
+                }
+                catch (JsonException ex)
+                {
+                    unreadable++;
+                    if (unreadable <= 5)
+                    {
+                        _logger.LogWarning(
+                            "Ignoring a Jellystat activity row that could not be read ({Reason}): {Row}",
+                            ex.Message,
+                            Truncate(element.GetRawText(), 300));
+                    }
+
+                    continue;
+                }
+
+                if (row is not null)
+                {
+                    rows.Add(row);
+                }
+            }
 
             if (result.Pages <= 0 || page >= result.Pages)
             {
                 break;
             }
+        }
+
+        if (unreadable > 0)
+        {
+            _logger.LogWarning(
+                "Ignored {Unreadable} Jellystat row(s) for this user out of {Considered} fetched. The report was built from what could be read.",
+                unreadable,
+                rows.Count + unreadable);
         }
 
         // Jellystat sorts newest first; chronological order makes the binge and first/last-watch math obvious.
@@ -186,6 +231,15 @@ public sealed class JellystatClient : IJellystatClient, IDisposable
     /// applied as <c>&gt;=</c> and <c>&lt;=</c> against a <c>timestamp without time zone</c> column that holds
     /// UTC wall clock, so the bounds are sent as UTC and deliberately without an offset suffix.
     /// </remarks>
+    /// <summary>Quotable beginning of a response body, for a log line that has to explain itself.</summary>
+    private static string Snippet(byte[] payload)
+        => Truncate(
+            Encoding.UTF8.GetString(payload, 0, Math.Min(payload.Length, SnippetChars * 4)),
+            SnippetChars);
+
+    private static string Truncate(string value, int maxChars)
+        => value.Length <= maxChars ? value : value[..maxChars] + "...";
+
     private static string BuildHistoryUrl(
         PluginConfiguration config,
         int page,

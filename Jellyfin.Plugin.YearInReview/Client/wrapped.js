@@ -1,22 +1,26 @@
 /*
- * Jellyfin Year in Review - the home tab.
+ * Jellyfin Year in Review - the header entry and the report it opens.
  *
- * This runs inside the prebuilt web client, which offers no plugin API for adding a page. So the
- * plugin injects this script into index.html and this script borrows the mechanism the client
- * already uses for its own home tabs:
+ * This runs inside the prebuilt web client, which offers no plugin API for adding a page, so the
+ * plugin injects this script into index.html and this script adds its own entry point.
  *
- *   - the header holds <div is="emby-tabs"> with one <button class="emby-tab-button" data-index="N">
- *     per tab; clicking any of them makes the tabs element fire "beforetabchange" then "tabchange",
- *   - the page holds one <div class="tabContent pageTabContent" data-index="N"> per tab, and the
- *     client's own maintabsmanager adds "is-active" to the panel matching the clicked index.
+ * Where the entry goes depends on which header the client is actually showing:
  *
- * So all this file does is add one button and one panel in the same shape and listen for the click.
- * Showing, hiding and focus handling stay the client's job, which is why the tab behaves like the
- * built-in ones on touch, TV and RTL layouts.
+ *   - Modern layout (Jellyfin 10.9+ / 12.x, the default): the visible header is a MUI AppBar and
+ *     the client keeps the legacy header markup only as a compatibility stub, in a wrapper it
+ *     hides itself - upstream RootAppRouter renders
+ *     <AppHeader isHidden={layoutManager.modern || isNewLayoutPath} /> with the comment "these
+ *     components are not used with the new layouts ... we use display: none to hide them". So the
+ *     old .headerTabs strip, and Home and Favorites with it, is in the DOM at height zero: a tab
+ *     added there can never be seen. The entry is added to the AppBar's own nav instead, styled by
+ *     borrowing the class list of a neighbouring button, and clicking it opens the report in a
+ *     full-screen layer this file owns.
+ *   - Legacy layout (an older client, or a client forced off the modern layout): the old
+ *     emby-tabs mechanism still works and is the nicer fit, so the tab and panel are added the way
+ *     the client adds its own.
  *
- * The header is rebuilt with innerHTML every time the client switches pages, so a MutationObserver
- * re-adds the button when it disappears. Everything here is additive: remove the plugin and the home
- * page is exactly what it was.
+ * The header is rebuilt whenever the client changes page, so a MutationObserver re-adds whatever
+ * disappeared. Everything here is additive: remove the plugin and the client is exactly what it was.
  */
 (function () {
     'use strict';
@@ -36,6 +40,14 @@
     } catch (err) {
         // Ancient browser without URL: the defaults work for the common single-server install.
     }
+
+    // The nav row of the modern MUI header: the server button and the library links live in this
+    // Stack, which is where third-party header links already land. Not rendered on narrow screens,
+    // where the same links move into a drawer, so the toolbar itself is the fallback.
+    var MODERN_HEADER = 'header.MuiAppBar-root';
+    var MODERN_NAV = 'header.MuiAppBar-root .MuiToolbar-root .MuiStack-root';
+    var MODERN_TOOLBAR = 'header.MuiAppBar-root .MuiToolbar-root';
+    var LINK_ID = 'wrHeaderLink';
 
     var PAGE_SELECTOR = '.homePage.pageWithAbsoluteTabs';
     var TABS_SELECTOR = '.headerTabs [is="emby-tabs"], .headerTabs .tabs-viewmenubar';
@@ -206,6 +218,14 @@
         }
     }
 
+    /* A link to a page of the client, which lives under /web and routes by fragment: "#/details"
+       on the modern layout, the deprecated "#!/details" on the legacy one. Pointing straight at
+       /details?id=... instead would ask the server for a file and get index.html back, which then
+       loads a second copy of the client. */
+    function routeLink(path) {
+        return location.pathname + (state.mode === 'legacy' ? '#!/' : '#/') + path;
+    }
+
     /* ---------------------------------------------------------------------- state ---- */
 
     var state = {
@@ -216,6 +236,9 @@
         selectedYear: null,
         busy: false,
         error: null,
+        mode: null,
+        link: null,
+        overlay: null,
         index: -1,
         button: null,
         panel: null,
@@ -223,11 +246,214 @@
         bodyEl: null
     };
 
-    /* ------------------------------------------------------------- tab injection ---- */
+    /* ------------------------------------------------------------ which layout is this ---- */
+
+    // "#/home" and the deprecated "#!/home" both mean the route "/home".
+    function currentRoute() {
+        var hash = (location.hash || '').replace(/^#!?\/?/, '');
+        return '/' + hash.split('?')[0];
+    }
+
+    function visible(node) {
+        return !!node && node.offsetParent !== null;
+    }
+
+    /* A link that opens a report has no business sitting over the player, and the full-screen
+       player route keeps its AppBar in the DOM even though it renders no toolbar buttons. */
+    function inPlayer() {
+        return currentRoute() === '/video' || !!document.querySelector('.nowPlayingPage, .videoOsdBottom');
+    }
+
+    /* ---------------------------------------------------------- injection: both modes ---- */
 
     function label() {
         return (state.status && state.status.tabLabel) || 'Review';
     }
+
+    function sync() {
+        forget();
+
+        if (inPlayer()) {
+            closeReport();
+            return;
+        }
+
+        // Modern first: while the AppBar exists and is on screen, the legacy tab strip under it is
+        // the hidden compatibility stub and adding a tab there would be invisible.
+        var host = visible(document.querySelector(MODERN_HEADER)) ? modernHost() : null;
+        if (host) {
+            state.mode = 'modern';
+            syncHeaderLink(host);
+            return;
+        }
+
+        state.mode = 'legacy';
+        syncLegacyTab();
+    }
+
+    function forget() {
+        if (state.link && !state.link.isConnected) {
+            state.link = null;
+        }
+        if (state.overlay && !state.overlay.isConnected) {
+            state.overlay = null;
+            state.bodyEl = null;
+        }
+        if (state.button && !state.button.isConnected) {
+            state.button = null;
+        }
+        if (state.panel && !state.panel.isConnected) {
+            state.panel = null;
+        }
+    }
+
+    /* ------------------------------------------------ injection: the modern header link ---- */
+
+    function modernHost() {
+        var nav = document.querySelector(MODERN_NAV);
+        if (visible(nav)) {
+            return nav;
+        }
+
+        var toolbar = document.querySelector(MODERN_TOOLBAR);
+        if (!visible(toolbar)) {
+            return null;
+        }
+
+        // Narrow screens: no nav row, so sit in front of the icon group on the right rather than
+        // after it, where a text link would push the avatar off screen.
+        var children = toolbar.children;
+        for (var i = 0; i < children.length; i++) {
+            if (/MuiBox-root/.test(children[i].className || '')) {
+                return { insertBefore: children[i], parentNode: toolbar };
+            }
+        }
+        return toolbar;
+    }
+
+    function syncHeaderLink(host) {
+        if (!state.link) {
+            var existing = document.getElementById(LINK_ID);
+            if (existing && existing.parentNode === (host.parentNode || host)) {
+                state.link = existing;
+            }
+        }
+
+        if (!state.link) {
+            state.link = makeLink(host);
+            if (host.insertBefore) {
+                host.parentNode.insertBefore(state.link, host.insertBefore);
+            } else {
+                host.appendChild(state.link);
+            }
+        }
+
+        var text = label();
+        if (state.link.textContent !== text) {
+            state.link.textContent = text;
+        }
+    }
+
+    function makeLink(host) {
+        var link = document.createElement('a');
+        link.id = LINK_ID;
+        link.href = location.pathname + location.search + location.hash;
+
+        // Borrowing the class list of a real MUI button is what makes this look like the rest of
+        // the row, icons, padding, hover and theme colours included, without shipping a copy of
+        // emotion's generated CSS. An <a> rather than a <button> because the neighbours are links.
+        var scope = host.parentNode || host;
+        var neighbour = scope.querySelector && scope.querySelector('a.MuiButton-root');
+        link.className = neighbour
+            ? neighbour.className
+            : 'MuiButtonBase-root MuiButton-root MuiButton-text MuiButton-textInherit MuiButton-sizeMedium MuiButton-colorInherit';
+        link.textContent = label();
+
+        // The href is the page it is already on, so a click that somehow misses this handler - a
+        // re-render that swaps the node and drops the listener, say - changes nothing instead of
+        // navigating to a route the client does not have.
+        link.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleReport();
+        });
+
+        return link;
+    }
+
+    /* ------------------------------------------------------------ the report layer ---- */
+
+    function toggleReport() {
+        if (state.overlay && state.overlay.isConnected) {
+            closeReport();
+        } else {
+            openReport();
+        }
+    }
+
+    function openReport() {
+        if (state.overlay && state.overlay.isConnected) {
+            return;
+        }
+
+        var overlay = el('div', 'wrOverlay');
+        overlay.id = 'wrOverlay';
+        overlay.setAttribute('role', 'region');
+        overlay.setAttribute('aria-label', label());
+
+        // Sits below the client header rather than over it, so the library nav stays usable and
+        // the layer reads as content instead of a modal the client does not know about.
+        var header = document.querySelector(MODERN_HEADER);
+        var offset = header ? Math.round(header.getBoundingClientRect().height) : 0;
+        overlay.style.setProperty('--wrOverlayTop', offset + 'px');
+
+        var bar = add(overlay, 'div', 'wrOverlayBar');
+        add(bar, 'div', 'wrOverlayTitle', label());
+        var close = add(bar, 'button', 'wrOverlayClose', 'Close');
+        close.type = 'button';
+        close.addEventListener('click', closeReport);
+
+        var scroll = add(overlay, 'div', 'wrOverlayScroll');
+        state.bodyEl = add(scroll, 'div', 'wrInner');
+
+        document.body.appendChild(overlay);
+        document.body.classList.add('wrOverlayOpen');
+        state.overlay = overlay;
+        if (state.link) {
+            state.link.setAttribute('aria-current', 'page');
+        }
+
+        ensureLoaded();
+    }
+
+    function closeReport() {
+        if (state.overlay && state.overlay.parentNode) {
+            state.overlay.parentNode.removeChild(state.overlay);
+        }
+        state.overlay = null;
+        state.bodyEl = null;
+        document.body.classList.remove('wrOverlayOpen');
+        if (state.link) {
+            state.link.removeAttribute('aria-current');
+        }
+    }
+
+    /* The client owns navigation and this layer is not part of its router, so anything that moves
+       the client elsewhere - a poster link, the back button, a keyboard shortcut - has to take the
+       layer with it or it would hang over an unrelated page. */
+    function onCloseTriggers() {
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                closeReport();
+            }
+        });
+        window.addEventListener('hashchange', closeReport);
+        window.addEventListener('popstate', closeReport);
+    }
+
+    /* ------------------------------------------- injection: the legacy tab, old clients ---- */
+
+    function makeButton(index) {
 
     function makeButton(index) {
         // Built as markup because the tab buttons are custom-element upgrades ("is=emby-button"),
@@ -255,18 +481,7 @@
         return panel;
     }
 
-    function forget() {
-        if (state.button && !state.button.isConnected) {
-            state.button = null;
-        }
-        if (state.panel && !state.panel.isConnected) {
-            state.panel = null;
-        }
-    }
-
-    function sync() {
-        forget();
-
+    function syncLegacyTab() {
         var page = document.querySelector(PAGE_SELECTOR);
         var tabs = document.querySelector(TABS_SELECTOR);
         if (!page || !tabs) {
@@ -379,7 +594,7 @@
     /* ---------------------------------------------------------------------- rendering ---- */
 
     function render() {
-        if (!state.bodyEl || !state.panel.isConnected) {
+        if (!state.bodyEl || !state.bodyEl.isConnected) {
             return;
         }
 
@@ -581,7 +796,7 @@
             var card;
             if (item.itemId) {
                 card = el('a', 'wrCard');
-                card.href = urlFor('details?id=' + encodeURIComponent(item.itemId)) || '#';
+                card.href = routeLink('details?id=' + encodeURIComponent(item.itemId));
                 card.setAttribute('is', 'emby-linkbutton');
             } else {
                 card = el('div', 'wrCard wrCardGone');
@@ -842,9 +1057,10 @@
             }
 
             sync();
+            onCloseTriggers();
 
-            // The header and the home page are rebuilt whenever the client changes page, which wipes
-            // everything this file adds. Watching for nodes is the only signal the client offers.
+            // The header is rebuilt whenever the client changes page, which wipes everything this
+            // file adds. Watching for nodes is the only signal the client offers.
             new MutationObserver(queueSync).observe(document.body, { childList: true, subtree: true });
             document.addEventListener('HEADER_RENDERED', queueSync);
         });

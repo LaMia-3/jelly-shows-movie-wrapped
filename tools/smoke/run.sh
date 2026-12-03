@@ -114,16 +114,28 @@ http.createServer((req, res) => {
             const userid = (JSON.parse(body || '{}').userid) || 'nobody';
             const size = Math.max(1, parseInt(url.searchParams.get('size') || '500', 10));
             const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
+            // Shapes the real stack produces, learned the hard way: Id is a `text` column in Jellystat's
+            // schema, so it is text here and not a number (declaring it a long cost six users their
+            // year), and PlaybackDuration is a bigint, which node-postgres hands over as a string.
             const mine = ROWS.map((row, i) => ({
-                Id: i + 1, ...row, UserId: userid, UserName: 'root', IsPaused: false, PlayMethod: 'DirectPlay'
+                Id: `act-${1000 + i}-${String(userid).slice(0, 8)}`, ...row,
+                PlaybackDuration: row.PlaybackDuration === undefined ? null : String(row.PlaybackDuration),
+                UserId: userid, UserName: 'root', IsPaused: false, PlayMethod: 'DirectPlay'
             }));
+
+            // One element that is not a row at all, on the first page. The plugin is expected to drop it
+            // with a warning and build the report from everything else.
+            const pageItems = mine.slice((page - 1) * size, page * size);
+            if (page === 1) {
+                pageItems.unshift('this element is not a row');
+            }
             console.log(`history page=${page} size=${size} filters=${url.searchParams.get('filters')}`);
             return json(200, {
                 current_page: page,
                 pages: Math.ceil(mine.length / size),
                 size,
                 totals: mine.length,
-                results: mine.slice((page - 1) * size, page * size)
+                results: pageItems
             });
         });
         return;
@@ -286,6 +298,7 @@ expect_contains 'the top movie is the most watched' "$REPORT" '"name":"Dune"'
 expect_contains 'series are grouped by series' "$REPORT" 'Severance'
 expect_contains 'unresolved library items are reported' "$REPORT" '"unresolvedItems":6'
 expect_contains 'a binge was found' "$REPORT" '"count":2'
+expect_contains 'a row that is not an object is skipped, not fatal' "$(docker logs jwr-smoke 2>&1)" 'Ignoring a Jellystat activity row'
 
 step 'the report is cached on disk'
 FILES=$(find "$WORK/config" -path '*reports*' -name '*.json' | head -3)
@@ -388,7 +401,11 @@ expect_contains 'the window is open' "$(curl -s -H "$HDR" "$J/YearInReview/Statu
 expect_contains 'the tab is back for everyone' "$(curl -s -H "$HDR" "$J/YearInReview/Status")" '"visible":true'
 
 step 'server side complaints about this plugin'
-WARNINGS=$(docker logs jwr-smoke 2>&1 | grep -E '\[(WRN|ERR)\]' | grep -i 'yearinreview' | tail -10)
+# The stub puts one element in "results" that is not an object at all, on purpose, and the plugin is
+# expected to say so and carry on (checked with the report above). That warning is the point; any other
+# WRN or ERR from this plugin means something went wrong.
+WARNINGS=$(docker logs jwr-smoke 2>&1 | grep -E '\[(WRN|ERR)\]' | grep -i 'yearinreview' \
+    | grep -v -e 'Jellystat activity row that could not be read' -e 'Jellystat row(s) for this user' | tail -10)
 if [ -n "$WARNINGS" ]; then
     echo "$WARNINGS"
     echo '  FAIL  the plugin logged warnings or errors'

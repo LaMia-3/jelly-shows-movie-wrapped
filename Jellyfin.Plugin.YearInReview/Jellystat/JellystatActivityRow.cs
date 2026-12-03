@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Jellyfin.Plugin.YearInReview.Jellystat;
@@ -9,15 +10,17 @@ namespace Jellyfin.Plugin.YearInReview.Jellystat;
 /// </summary>
 /// <remarks>
 /// Property names mirror the Postgres column names, which arrive in PascalCase. Deserialization is
-/// case-insensitive, so a Jellystat version that snake-cases its output still binds.
-/// <c>PlaybackDuration</c> is a Postgres <c>bigint</c> and Node's driver hands big integers over as
-/// JSON strings, which is why the reader allows numbers-as-strings.
+/// case-insensitive, so a Jellystat version that snake-cases its output still binds, and every scalar
+/// is read through <see cref="TolerantJson"/> because the column types do not survive the trip through
+/// node-postgres: <c>PlaybackDuration</c> is a <c>bigint</c> that JavaScript cannot hold, so it arrives
+/// as a string, and the paging fields come back as the strings the query string carried.
+/// Fields this plugin does not read are deliberately absent. <c>Id</c> was here as a <c>long</c> and
+/// took every user's year with it when it turned out to be <c>text</c> in the schema (migration
+/// <c>007_jf_playback_activity_table.js</c>) - a column nobody looks at has no business being a reason
+/// a report fails, so it is not declared at all now.
 /// </remarks>
 public sealed class JellystatActivityRow
 {
-    /// <summary>Gets the Jellystat row id.</summary>
-    public long Id { get; init; }
-
     /// <summary>Gets the Jellyfin user id, as a string. This is the same id Jellyfin uses.</summary>
     public string? UserId { get; init; }
 
@@ -134,7 +137,14 @@ public sealed class JellystatActivityRow
     }
 }
 
-/// <summary>A page of Jellystat user history.</summary>
+/// <summary>
+/// A page of Jellystat user history.
+/// </summary>
+/// <remarks>
+/// <see cref="Results"/> stays as unevaluated JSON on purpose. Binding the envelope is one thing; letting
+/// one strange row throw and lose the other four hundred and ninety-nine is another. The client binds
+/// each element and skips the ones it cannot read.
+/// </remarks>
 public sealed class JellystatHistoryPage
 {
     /// <summary>Gets the 1-based page that was returned.</summary>
@@ -149,9 +159,9 @@ public sealed class JellystatHistoryPage
     [JsonPropertyName("size")]
     public int Size { get; init; }
 
-    /// <summary>Gets the rows on this page.</summary>
+    /// <summary>Gets the raw rows on this page, bound one at a time by the client.</summary>
     [JsonPropertyName("results")]
-    public JellystatActivityRow[] Results { get; init; } = [];
+    public JsonElement[] Results { get; init; } = [];
 }
 
 /// <summary>Outcome of a Jellystat connectivity check.</summary>
