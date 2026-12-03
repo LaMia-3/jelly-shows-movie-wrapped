@@ -7,6 +7,15 @@
     "overview": "A Spotify-Wrapped-style year in review for each user, from your own Jellystat.",
     "imageUrl": "https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/docs/img/catalog.png",
     "owner": "Year in Review contributors",
-    "versions": []
+    "versions": [
+      {
+        "version": "0.1.0.4",
+        "changelog": "Year in Review 0.1.0.4",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/packages/year-in-review_0.1.0.4.zip",
+        "checksum": "44a01934165527adb57859869a5c6804",
+        "timestamp": "2026-12-03T03:55:22Z"
+      }
+    ]
   }
 ]
