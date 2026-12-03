@@ -9,6 +9,14 @@
     "owner": "Year in Review contributors",
     "versions": [
       {
+        "version": "0.1.0.7",
+        "changelog": "Report counts that count: an empty failure list no longer reads as a failure.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/LaMia-3/jelly-shows-movie-wrapped/main/packages/year-in-review_0.1.0.7.zip",
+        "checksum": "76ca3994a465e9829ffb27522bf554ed",
+        "timestamp": "2026-12-03T06:01:28Z"
+      },
+      {
         "version": "0.1.0.6",
         "changelog": "Release 0.1.0.6.",
         "targetAbi": "12.4.0.0",
